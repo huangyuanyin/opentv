@@ -321,6 +321,30 @@ test('409 retry keeps independent additions to the same group', async t => {
   assert.deepEqual(saved?.groups, [{ ...left, name: 'Remote', nodeIds: ['0', '1', '3', '2'] }]);
 });
 
+test('409 retry keeps remote members when regrouping empties the original group', async t => {
+  const { useAppStore, api, canvasSaves, ApiError, server } = await loadCanvasStore(t);
+  const base = { ...doc, revision: 'one', groups: [left] };
+  const updated = { ...left, name: 'Remote', nodeIds: ['0', '1', '2'] };
+  const remote = { ...base, revision: 'two', groups: [updated] };
+  const replacement = { ...right, nodeIds: ['0', '1', '3'] };
+  const local = wrapSelection(base.groups, replacement);
+  useAppStore.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': base } });
+  api.getCanvas = async () => remote;
+  let saved: CanvasDocument | undefined;
+  api.saveCanvas = async (_: string, canvas: CanvasDocument) => {
+    if (canvas.revision === base.revision) throw new ApiError('conflict', 409);
+    saved = canvas;
+    return canvas;
+  };
+  useAppStore.getState().editGroups(local);
+  assert.ok(await canvasSaves.flushAll());
+  assert.deepEqual(saved?.groups, [replacement, { ...updated, nodeIds: ['2'] }]);
+
+  const { reconcileCanvas } = await server.ssrLoadModule('/src/store/reconcileCanvas.ts');
+  assert.deepEqual(reconcileCanvas({ ...base, groups: local }, base, base).groups, [replacement]);
+  assert.deepEqual(reconcileCanvas({ ...base, groups: [] }, remote, base).groups, []);
+});
+
 test('concurrent removals do not restore members, including after a lost save response', async t => {
   const { server } = await loadCanvasStore(t);
   const { reconcileCanvas } = await server.ssrLoadModule('/src/store/reconcileCanvas.ts');

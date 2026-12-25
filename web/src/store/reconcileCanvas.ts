@@ -62,6 +62,19 @@ function mergeGroup(base: CanvasGroup, local: CanvasGroup, remote: CanvasGroup, 
   return { ...merged, nodeIds: [...members] };
 }
 
+function mergeGroups(base: CanvasGroup[], local: CanvasGroup[], remote: CanvasGroup[], prior: CanvasGroup[][]) {
+  const edits = new Map(local.map(group => [group.id, group]));
+  const grouped = new Set(local.flatMap(group => group.nodeIds));
+  // Regrouping drops empty frames locally. Merge their membership first so
+  // remote additions survive, then let normalizeGroups remove empty frames.
+  for (const group of base) {
+    if (!edits.has(group.id) && group.nodeIds.every(id => grouped.has(id))) {
+      edits.set(group.id, { ...group, nodeIds: [] });
+    }
+  }
+  return mergeItems(base, [...edits.values()], remote, prior, mergeGroup);
+}
+
 export function reconcileCanvas(local: CanvasDocument, remote: CanvasDocument, base: CanvasDocument | undefined, ...prior: CanvasDocument[]) {
   if (!base) throw new Error('Missing original canvas for revision conflict');
   const nodes = mergeItems(base.nodes, local.nodes, remote.nodes, prior.map(doc => doc.nodes), (before, edit, latest, sent) => ({
@@ -77,7 +90,7 @@ export function reconcileCanvas(local: CanvasDocument, remote: CanvasDocument, b
   return {
     ...remote, nodes, edges,
     ...((base.groups || local.groups || remote.groups) && {
-      groups: normalizeGroups(mergeItems(base.groups ?? [], local.groups ?? [], remote.groups ?? [], prior.map(doc => doc.groups ?? []), mergeGroup), nodes),
+      groups: normalizeGroups(mergeGroups(base.groups ?? [], local.groups ?? [], remote.groups ?? [], prior.map(doc => doc.groups ?? [])), nodes),
     }),
     ...mergeFields(fields(base), fields(local), fields(remote), prior.map(fields)),
   };
