@@ -38,7 +38,10 @@ export function restoreGroupEdit(current: CanvasDocument, snapshot: CanvasHistor
     const saved = live.get(group.id);
     live.delete(group.id);
     const base = after.get(group.id);
-    if (!base) return [saved ?? { ...group, nodeIds: group.nodeIds.filter(id => !reassigned(id)) }];
+    if (!base) {
+      const returning = group.nodeIds.filter(id => !reassigned(id));
+      return [{ ...(saved ?? group), nodeIds: saved ? [...returning, ...saved.nodeIds] : returning }];
+    }
     if (!saved) return [];
     const next = { ...group, nodeIds: saved.nodeIds };
     if (JSON.stringify(group.nodeIds) !== JSON.stringify(base.nodeIds)) {

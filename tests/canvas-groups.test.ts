@@ -241,6 +241,21 @@ test('group undo and redo preserve concurrent additions and transfers between gr
   assert.deepEqual(restoreGroupEdit(reordered, rename).groups, scene('1', '0').groups);
 });
 
+test('undoing ungroup restores members without overwriting a remotely restored group', async t => {
+  const { server } = await loadCanvasStore(t);
+  const { groupHistory, restoreGroupEdit } = await server.ssrLoadModule('/src/store/canvasHistory.ts');
+  const ungroup = groupHistory({ ...doc, groups: [left] }, { ...doc, groups: [] });
+  const remote = { ...left, name: 'Remote', nodeIds: ['2'] };
+  const live = { ...doc, groups: [remote] };
+  const undone = restoreGroupEdit(live, ungroup);
+  assert.deepEqual(undone.groups, [{ ...remote, nodeIds: ['0', '1', '2'] }]);
+  assert.deepEqual(restoreGroupEdit(undone, groupHistory(live, undone)).groups, live.groups);
+
+  const other = { ...right, nodeIds: ['1', '3'] };
+  const transferred = restoreGroupEdit({ ...doc, groups: [remote, other] }, ungroup);
+  assert.deepEqual(transferred.groups, [{ ...remote, nodeIds: ['0', '2'] }, other]);
+});
+
 test('damaged draft groups cannot silently clear saved groups on recovery', async t => {
   const { server } = await loadCanvasStore(t);
   const { decodeDraft, recoverDraft } = await server.ssrLoadModule('/src/store/canvasDrafts.ts');
