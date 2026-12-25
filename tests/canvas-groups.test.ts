@@ -491,6 +491,16 @@ test('manual padding is consumed on entry and restored on exit without moving th
   assert.deepEqual(droppedGroups([resized], nodes, moved, measured), [resized]);
 });
 
+test('rearranging a group caps overflowing padding without losing the other margins', () => {
+  const members = nodes.slice(0, 2);
+  const measured = { '0': { width: 300, height: 160 }, '1': { width: 300, height: 160 } };
+  const resized = { ...left, padding: { left: 90, top: 80, right: 99900, bottom: 48 } };
+  const view = { x: 0, y: 0, zoom: 1, w: 1200, h: 800 };
+  const result = arrangeGroup(resized, [resized], members, measured, 'vertical', view);
+  assert.deepEqual(result.groups[0].padding, { left: 90, top: 80, right: 100000, bottom: 12 });
+  assert.deepEqual(normalizeGroups(result.groups, result.nodes), result.groups);
+});
+
 test('rearranging a group clears nearby groups and loose nodes, keeping the title visible if space permits', () => {
   const members = { ...left, nodeIds: ['0', '1', '2'] };
   const neighbor = { ...right, nodeIds: ['3', '4', '5'] };

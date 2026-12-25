@@ -2,7 +2,7 @@ import { computeCompactAutoLayout, getNodeDimensions } from './canvas-graph.ts';
 import { assignMembers } from './canvas-groups.ts';
 import type { CanvasEdge, CanvasGroup, CanvasNode } from './types.ts';
 import {
-  clearOffset, defaultPadding, groupFrames, occupied, preserveFrames, selectionBounds,
+  clampPadding, clearOffset, defaultPadding, groupFrames, occupied, preserveFrames, selectionBounds,
   type GroupView, type Measurements,
 } from './group-placement.ts';
 
@@ -13,11 +13,10 @@ export type GroupLayout = 'grid' | 'horizontal' | 'vertical';
 
 export function resizePadding(group: CanvasGroup, corner: GroupCorner, dx: number, dy: number) {
   const pad = { ...(group.padding ?? defaultPadding) };
-  const clamp = (v: number, min = 12) => Math.min(100000, Math.max(min, v));
-  if (corner.includes('w')) pad.left = clamp(pad.left - dx);
-  else pad.right = clamp(pad.right + dx);
-  if (corner.includes('n')) pad.top = clamp(pad.top - dy, 36);
-  else pad.bottom = clamp(pad.bottom + dy);
+  if (corner.includes('w')) pad.left = clampPadding(pad.left - dx);
+  else pad.right = clampPadding(pad.right + dx);
+  if (corner.includes('n')) pad.top = clampPadding(pad.top - dy, 36);
+  else pad.bottom = clampPadding(pad.bottom + dy);
   return pad;
 }
 

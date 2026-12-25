@@ -5,6 +5,10 @@ export type Measurements = Record<string, { width?: number; height?: number }>;
 
 export const defaultPadding = { top: 76, left: 72, right: 72, bottom: 48 };
 
+export function clampPadding(value: number, min = 12) {
+  return Math.min(100000, Math.max(min, value));
+}
+
 export function groupFrames(groups: CanvasGroup[], nodes: CanvasNode[], measured: Measurements) {
   const byId = new Map(nodes.map(n => [n.id, n]));
   return groups.flatMap(group => {
@@ -44,10 +48,10 @@ export function preserveFrames(
     const pad = frame.group.padding;
     if (!before || !pad) continue;
     const padding = {
-      left: Math.max(12, pad.left + (frame.x - before.x)),
-      top: Math.max(36, pad.top + (frame.y - before.y)),
-      right: Math.max(12, pad.right + (before.x + before.width - frame.x - frame.width)),
-      bottom: Math.max(12, pad.bottom + (before.y + before.height - frame.y - frame.height)),
+      left: clampPadding(pad.left + (frame.x - before.x)),
+      top: clampPadding(pad.top + (frame.y - before.y), 36),
+      right: clampPadding(pad.right + (before.x + before.width - frame.x - frame.width)),
+      bottom: clampPadding(pad.bottom + (before.y + before.height - frame.y - frame.height)),
     };
     if (Math.abs(pad.left - padding.left) + Math.abs(pad.top - padding.top) +
         Math.abs(pad.right - padding.right) + Math.abs(pad.bottom - padding.bottom) > 0.001) {
