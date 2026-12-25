@@ -100,7 +100,7 @@ export function canvasPersistence({
         historyPast: { ...state.historyPast, [key]: past },
         historyFuture: { ...state.historyFuture, [key]: future },
         canUndo: past.length > 0, canRedo: future.length > 0,
-        selectedNodeIds: [], selectedNodeId: null, selectedEdgeIds: [],
+        groupSelection: false, selectedNodeIds: [], selectedNodeId: null, selectedEdgeIds: [],
       });
       void get().saveActiveCanvas();
       return true;

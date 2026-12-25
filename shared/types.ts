@@ -1,3 +1,4 @@
+import type { CanvasGraph } from './canvas-groups.ts';
 import type { ModelPricing } from './model-pricing.ts';
 import type { AssetRef } from './asset-types.ts';
 import type { EditorSubtitleItem, SubtitleStyleKind } from './editor-subtitle.ts';
@@ -456,13 +457,12 @@ export interface CanvasViewport {
   zoom: number;
 }
 
-export interface CanvasDocument {
+export type { CanvasGroup } from './canvas-groups.ts';
+export interface CanvasDocument extends CanvasGraph {
   schemaVersion?: number;
   id: string;
   projectId: string;
   name: string;
-  nodes: CanvasNode[];
-  edges: CanvasEdge[];
   viewport?: CanvasViewport;
   consistencyLock?: ConsistencyLock;
   revision?: string;
@@ -498,7 +498,7 @@ export interface WorkflowTemplateLocalization {
   tags?: string[];
 }
 
-export interface WorkflowTemplate {
+export interface WorkflowTemplate extends CanvasGraph {
   id: string;
   name: string;
   description: string;
@@ -531,8 +531,6 @@ export interface WorkflowTemplate {
   bundleBytes?: number;
   publicationId?: string;
   i18n?: Record<string, WorkflowTemplateLocalization>;
-  nodes: CanvasNode[];
-  edges: CanvasEdge[];
   createdAt: string;
   updatedAt?: string;
 }

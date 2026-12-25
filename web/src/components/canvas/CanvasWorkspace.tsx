@@ -1,3 +1,7 @@
+import { CanvasGroups } from './CanvasGroups';
+import { groupToolbarPosition } from './groupFocusViewport';
+import { layoutCanvasGroups } from '@shared/group-layout';
+import { applyCanvasSelection, useCanvasGroups } from './useCanvasGroups';
 import { WorkflowFailures } from './WorkflowFailures';
 import { useScopedTimeout } from '../common/useScopedTimeout';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -48,7 +52,6 @@ import { isExternalAssetUrl } from '@shared/asset-urls';
 import { DEFAULT_MODEL_BY_MODALITY } from '@shared/model-presets';
 import { addNodeStylePreset } from '@shared/node-presets';
 import {
-  computeCompactAutoLayout,
   computeNonOverlappingPosition,
   computeQuickSpawnPosition,
   findDownstreamNodeIds,
@@ -271,14 +274,11 @@ const CanvasInner: React.FC = () => {
   const deleteEdges = useAppStore((s) => s.deleteEdges);
   const deleteElements = useAppStore((s) => s.deleteElements);
   const duplicateNode = useAppStore((s) => s.duplicateNode);
-  const duplicateSelectedNodes = useAppStore((s) => s.duplicateSelectedNodes);
   const copySelectedNodes = useAppStore((s) => s.copySelectedNodes);
-  const pasteClipboardNodes = useAppStore((s) => s.pasteClipboardNodes);
   const alignSelectedNodes = useAppStore((s) => s.alignSelectedNodes);
   const branchNode = useAppStore((s) => s.branchNode);
   const connectNodes = useAppStore((s) => s.connectNodes);
   const selectNode = useAppStore((s) => s.selectNode);
-  const setSelectedNodeIds = useAppStore((s) => s.setSelectedNodeIds);
   const focusNodeId = useAppStore((s) => s.focusNodeId);
   const requestFocusNode = useAppStore((s) => s.requestFocusNode);
   const workflowErrors = useAppStore((s) => s.workflowErrors);
@@ -286,7 +286,6 @@ const CanvasInner: React.FC = () => {
   const dismissWorkflowErrors = useAppStore((s) => s.dismissWorkflowErrors);
   const noticeRef = useRef<HTMLDivElement>(null);
   const setSelectedEdgeIds = useAppStore((s) => s.setSelectedEdgeIds);
-  const pushHistorySnapshot = useAppStore((s) => s.pushHistorySnapshot);
   const runNode = useAppStore((s) => s.runNode);
   const runWorkflow = useAppStore((s) => s.runWorkflow);
   const runStaleNodes = useAppStore((s) => s.runStaleNodes);
@@ -306,10 +305,6 @@ const CanvasInner: React.FC = () => {
   const pendingUploadOriginRef = useRef<{ x: number; y: number } | null>(null);
   const lastPaneClickRef = useRef<number>(0);
   const measuredRef = useRef<Record<string, { width?: number; height?: number }>>({});
-  const dragOriginRef = useRef<{
-    snapshot: { nodes: CanvasNode[]; edges: CanvasEdge[] };
-    positions: Map<string, { x: number; y: number }>;
-  } | null>(null);
   const clientPlatform = useMemo(() => detectClientPlatform(), []);
   const classifyWheel = useMemo(() => createWheelClassifier(), []);
 
@@ -608,6 +603,7 @@ const CanvasInner: React.FC = () => {
     [selectedNodeIds, workflowDisabledReasonFor],
   );
 
+  const grouping = useCanvasGroups(canvas, selectedNodeIds, measuredRef.current, dimsTick, { ...viewport, ...stageSize });
   const rfNodes: Node<CanvasNodeData>[] = useMemo(
     () =>
       canvasNodes.map((n) => ({
@@ -616,9 +612,10 @@ const CanvasInner: React.FC = () => {
         position: n.position,
         data: n.data,
         selected: selectedNodeIds.includes(n.id),
+        className: grouping.memberIds.has(n.id) ? 'otv-group-member' : undefined,
         measured: measuredRef.current[n.id],
       })),
-    [canvasNodes, selectedNodeIds, dimsTick],
+    [canvasNodes, selectedNodeIds, dimsTick, grouping.memberIds],
   );
 
   const runningIds = useMemo(
@@ -772,20 +769,7 @@ const CanvasInner: React.FC = () => {
         setDimsTick((t) => t + 1);
       }
 
-      const selectChanges = changes.filter(
-        (c): c is Extract<NodeChange<Node<CanvasNodeData>>, { type: 'select' }> => c.type === 'select',
-      );
-      if (selectChanges.length > 0) {
-        const validIds = new Set(canvasNodes.map((n) => n.id));
-        const nextSelected = new Set(
-          useAppStore.getState().selectedNodeIds.filter((id) => validIds.has(id)),
-        );
-        for (const c of selectChanges) {
-          if (c.selected && validIds.has(c.id)) nextSelected.add(c.id);
-          else nextSelected.delete(c.id);
-        }
-        setSelectedNodeIds(Array.from(nextSelected));
-      }
+      applyCanvasSelection(changes, canvasNodes);
 
       // Removals are handled atomically via ReactFlow onDelete -> deleteElements
       // so deleting connected nodes records a single Undo snapshot instead of two.
@@ -809,7 +793,7 @@ const CanvasInner: React.FC = () => {
       }));
       setNodes(mapped, shouldPersist);
     },
-    [canvasNodes, rfNodes, setNodes, setSelectedNodeIds],
+    [canvasNodes, rfNodes, setNodes],
   );
 
   const handleEdgesChange = useCallback(
@@ -1143,37 +1127,13 @@ const CanvasInner: React.FC = () => {
     [quickConnect, nodesById, canvasNodes, addNode],
   );
 
-  const handleNodeDragStart = useCallback(() => {
-    const active = useAppStore.getState().getActiveCanvas();
-    if (!active) return;
-    dragOriginRef.current = {
-      snapshot: structuredClone({ nodes: active.nodes, edges: active.edges }),
-      positions: new Map(active.nodes.map((n) => [n.id, { ...n.position }])),
-    };
-  }, []);
-
-  const handleNodeDragStop = useCallback(() => {
-    const origin = dragOriginRef.current;
-    dragOriginRef.current = null;
-    if (!origin) return;
-    const active = useAppStore.getState().getActiveCanvas();
-    if (!active) return;
-    const moved = active.nodes.some((n) => {
-      const prev = origin.positions.get(n.id);
-      if (!prev) return false;
-      return Math.hypot(n.position.x - prev.x, n.position.y - prev.y) > 1;
-    });
-    if (moved) {
-      pushHistorySnapshot(origin.snapshot);
-    }
-  }, [pushHistorySnapshot]);
-
   const handleAutoLayout = useCallback(() => {
     if (canvasNodes.length === 0) return;
-    const laidOut = computeCompactAutoLayout(canvasNodes, canvasEdges, measuredRef.current);
-    setNodes(laidOut, true, true);
-    schedule(() => void reactFlow.fitView({ padding: 0.2, duration: 250 }), 60);
-  }, [canvasNodes, canvasEdges, setNodes, reactFlow, schedule]);
+    const { nodes, bounds } = layoutCanvasGroups(canvasNodes, canvasEdges, grouping.frames, measuredRef.current, stageSize);
+    setNodes(nodes, true, true);
+    const fit = { padding: 0.2, duration: 250 };
+    schedule(() => void (bounds ? reactFlow.fitBounds(bounds, fit) : reactFlow.fitView(fit)), 60);
+  }, [canvasNodes, canvasEdges, grouping.frames, stageSize, setNodes, reactFlow, schedule]);
 
   const spawnDroppedFiles = useCallback(
     async (files: File[], flowOrigin: { x: number; y: number }, targetNodeId?: string | null) => {
@@ -1455,6 +1415,7 @@ const CanvasInner: React.FC = () => {
     const onFocusNode = (ev: Event) => {
       const detail = (ev as CustomEvent<{ nodeId?: string }>).detail;
       if (!detail?.nodeId) return;
+      if (grouping.focusGroup(detail.nodeId, stageRef.current)) return;
       const target = canvasNodes.find((n) => n.id === detail.nodeId);
       if (!target) return;
       centerOnNode(target, { duration: 280 });
@@ -1477,6 +1438,11 @@ const CanvasInner: React.FC = () => {
       const isMod = ev.metaKey || ev.ctrlKey;
       if (isMod) {
         const lower = ev.key.toLowerCase();
+        if (lower === 'g') {
+          const action = ev.shiftKey ? grouping.ungroup : grouping.create;
+          if (action) { ev.preventDefault(); action(); }
+          return;
+        }
         if (lower === 'c') {
           const state = useAppStore.getState();
           if (state.selectedNodeIds.length > 0 && !window.getSelection()?.toString()) {
@@ -1495,7 +1461,7 @@ const CanvasInner: React.FC = () => {
           const state = useAppStore.getState();
           if (state.clipboard && state.clipboard.nodes.length > 0) {
             ev.preventDefault();
-            pasteClipboardNodes();
+            grouping.paste();
             return;
           }
         }
@@ -1503,7 +1469,7 @@ const CanvasInner: React.FC = () => {
           const state = useAppStore.getState();
           if (state.selectedNodeIds.length > 0) {
             ev.preventDefault();
-            duplicateSelectedNodes();
+            grouping.duplicate();
             return;
           }
         }
@@ -1600,13 +1566,11 @@ const CanvasInner: React.FC = () => {
       window.removeEventListener('paste', onPaste);
     };
   }, [
-    checkingDraft, canvasNodes, reactFlow, addNode,
+    checkingDraft, canvasNodes, reactFlow, addNode, grouping,
     centerOnNode,
     spawnNodeAtCenter,
     handleAutoLayout,
     copySelectedNodes,
-    pasteClipboardNodes,
-    duplicateSelectedNodes,
     dismissCanvasMenus,
     pushToast,
     isZh,
@@ -1961,14 +1925,16 @@ const CanvasInner: React.FC = () => {
     [quickConnect],
   );
 
+  const groupSelected = grouping.groupSelection;
   const interactionCtx = useMemo(
     () => ({
       activeConnect,
       pendingConnect,
       directorBranches,
+      groupSelected,
       onPortQuickAdd: handlePortQuickAdd,
     }),
-    [activeConnect, pendingConnect, directorBranches, handlePortQuickAdd],
+    [activeConnect, pendingConnect, directorBranches, groupSelected, handlePortQuickAdd],
   );
 
   const quickConnectDraftPath = useMemo(() => {
@@ -1995,9 +1961,14 @@ const CanvasInner: React.FC = () => {
     );
   }, [quickConnect]);
 
+  const menuGroup = contextMenu?.kind === 'group' && groupSelected && contextMenu.nodeIds.length === selectedNodeIds.length &&
+    contextMenu.nodeIds.every((id, i) => id === selectedNodeIds[i]) ? contextMenu : undefined;
+  const menuNode = contextMenu?.kind === 'node' ? contextMenu.nodeId : undefined;
   const stageRect = stageRef.current?.getBoundingClientRect();
   const stageWidth = stageSize.w || stageRect?.width || 1000;
   const stageHeight = stageSize.h || stageRect?.height || 700;
+  const toolbarPosition = groupToolbarPosition(grouping.multiBounds ?? grouping.frames.find(f => f.group === grouping.selected),
+    viewport, stageWidth, stageHeight, !!grouping.multiBounds);
   const spawnPickerPos = spawnPicker
     ? computeSpawnPickerPosition({
         anchorScreenX: spawnPicker.anchorScreenX,
@@ -2020,9 +1991,11 @@ const CanvasInner: React.FC = () => {
       <div
         ref={stageRef}
         className={`otv-flow-wrap ${isPanMode ? 'otv-space-panning' : ''}`}
+        data-group-selection={groupSelected || undefined}
         data-connect-channel={activeConnect?.channel ?? undefined}
         data-connecting={activeConnect ? 'true' : undefined}
         data-draft-connecting={quickConnect?.origin === 'drag-blank' ? 'true' : undefined}
+        onPointerDownCapture={grouping.onPointerDownCapture}
         onDragEnter={handleCanvasDragEnter}
         onDragOver={handleCanvasDragOver}
         onDragLeave={handleCanvasDragLeave}
@@ -2033,7 +2006,7 @@ const CanvasInner: React.FC = () => {
             el.closest('.react-flow__node, .react-flow__nodesselection-rect, .otv-param-dock-wrap') ||
             el.closest('.otv-dock-popover') ||
             el.closest('.otv-canvas-bottom-bar') ||
-            el.closest('.otv-multiselect-bar') ||
+            el.closest('.otv-multiselect-bar, .otv-group') ||
             el.closest('.otv-quick-connect-menu') ||
             el.closest('.otv-ctx-menu')
           ) {
@@ -2083,8 +2056,10 @@ const CanvasInner: React.FC = () => {
           onNodesChange={handleNodesChange}
           onEdgesChange={handleEdgesChange}
           onDelete={handleElementsDelete}
-          onNodeDragStart={handleNodeDragStart}
-          onNodeDragStop={handleNodeDragStop}
+          onNodeDragStart={grouping.startMembers}
+          onNodeDragStop={grouping.stop}
+          onSelectionEnd={grouping.finishBoxSelection}
+          multiSelectionKeyCode={grouping.frames.length ? ['Shift', 'Meta', 'Control'] : undefined}
           isValidConnection={handleIsValidConnection}
           onConnect={handleConnect}
           onConnectStart={handleConnectStart}
@@ -2181,6 +2156,10 @@ const CanvasInner: React.FC = () => {
           proOptions={{ hideAttribution: true }}
         >
           <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--otv-dot-color)" />
+          {grouping.frames.length > 0 && <ViewportPortal>
+            <CanvasGroups groups={grouping} viewport={viewport} disabled={isPanMode || checkingDraft}
+              onMenu={target => { dismissCanvasMenus(); setContextMenu(target); }} />
+          </ViewportPortal>}
           {minimapVisible && (
             <MiniMap
               className="otv-minimap"
@@ -2320,8 +2299,10 @@ const CanvasInner: React.FC = () => {
         )}
 
         {/* Multi-Selection Top Action Toolbar */}
-        {selectedNodeIds.length > 1 && (
+        {toolbarPosition !== null && (selectedNodeIds.length > 1 || grouping.selected) && (
           <MultiSelectBar
+            grouping={grouping}
+            style={toolbarPosition}
             selectedCount={selectedNodeIds.length}
             isZh={isZh}
             runDisabledReason={selectedRunDisabledReason}
@@ -2332,7 +2313,7 @@ const CanvasInner: React.FC = () => {
               });
               void runWorkflow({ nodeIds: selectedNodeIds });
             }}
-            onDuplicateSelected={() => duplicateSelectedNodes(selectedNodeIds)}
+            onDuplicateSelected={grouping.duplicate}
             onDeleteSelected={() => deleteNodes(selectedNodeIds)}
             onClearSelection={() => selectNode(null)}
           />
@@ -2494,8 +2475,9 @@ const CanvasInner: React.FC = () => {
         )}
 
         {/* Right-Click Context Menu */}
-        {contextMenu && (
+        {contextMenu && (contextMenu.kind !== 'group' || menuGroup) && (
           <CanvasContextMenu
+            onGroup={!groupSelected && menuNode && selectedNodeIds.includes(menuNode) ? grouping.create : undefined}
             target={contextMenu}
             stageWidth={stageWidth}
             stageHeight={stageHeight}
@@ -2510,7 +2492,7 @@ const CanvasInner: React.FC = () => {
               });
               addNode(type, { position: { x: flowX, y: flowY } });
             }}
-            onPaste={(flowX, flowY) => pasteClipboardNodes({ x: flowX, y: flowY })}
+            onPaste={(x, y) => grouping.paste({ x, y })}
             onAutoLayout={handleAutoLayout}
             onFitView={() => void reactFlow.fitView({ padding: 0.2, duration: 250 })}
             onRunStale={() => {
@@ -2530,14 +2512,14 @@ const CanvasInner: React.FC = () => {
             }}
             onRunFromNode={(nodeId) => void runFromNode(nodeId)}
             onBranchNode={(nodeId) => branchNode(nodeId)}
-            onDuplicateNode={(nodeId) => duplicateNode(nodeId)}
-            onCopyNode={(nodeId) => {
-              const count = copySelectedNodes([nodeId]);
+            onDuplicateNode={() => menuGroup ? grouping.duplicate() : menuNode && duplicateNode(menuNode)}
+            onCopyNode={() => {
+              const count = copySelectedNodes(menuNode ? [menuNode] : undefined);
               if (count > 0) {
                 pushToast(isZh ? '已复制节点' : 'Node copied', 'info');
               }
             }}
-            onDeleteNode={(nodeId) => deleteNode(nodeId)}
+            onDeleteNode={() => menuGroup ? deleteNodes(menuGroup.nodeIds) : menuNode && deleteNode(menuNode)}
             onDeleteEdge={(edgeId) => deleteEdges([edgeId])}
             onClose={() => setContextMenu(null)}
           />

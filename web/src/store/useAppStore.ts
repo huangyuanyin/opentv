@@ -18,6 +18,9 @@ import type { Preferences } from './preferences';
 import { createUiPreferencesSync } from './uiPreferencesSync';
 import { createStore, useStore, type StoreApi } from 'zustand';
 import { hasConnectionContent, markConnectionChanges, reconnectScriptShots } from './canvasRegeneration';
+import { completeGroups, includesWholeGroup, normalizeGroups } from '@shared/canvas-groups';
+import type { GroupPlacement, Measurements } from '@shared/group-placement';
+import { pasteCanvas } from './pasteCanvas';
 import { canvasPersistence, matchesSavedCanvas } from './canvasPersistence';
 import { recoveryFields, type CanvasDraft, type DraftKey } from './canvasDrafts';
 import { rememberCanvasBase } from './canvasBase';
@@ -187,6 +190,7 @@ export function normalizeSettingsSection(section?: string): SettingsSection {
 }
 
 export interface CanvasHistorySnapshot {
+  groups?: CanvasDocument['groups'];
   fields?: Pick<CanvasDocument, 'name' | 'viewport' | 'consistencyLock'>;
   nodes: CanvasNode[];
   edges: CanvasEdge[];
@@ -768,10 +772,13 @@ export interface AppState extends ConfirmationState {
   activeProjectId: string | null;
   activeCanvasId: string | null;
   canvases: Record<string, CanvasDocument>;
+  // Frame selection retains member IDs for clipboard/delete, but has no primary node.
+  groupSelection: boolean;
+  canvasMeasurements?: Measurements;
   selectedNodeId: string | null;
   selectedNodeIds: string[];
   selectedEdgeIds: string[];
-  clipboard: { nodes: CanvasNode[]; edges: CanvasEdge[] } | null;
+  clipboard: { nodes: CanvasNode[]; edges: CanvasEdge[]; groups?: CanvasDocument['groups'] } | null;
   minimapVisible: boolean;
 
   projectAssets: Record<string, AssetItem[]>;
@@ -914,6 +921,7 @@ export interface AppState extends ConfirmationState {
   stillOnCanvas: WorkflowActionContext['stillOnCanvas'];
   getActiveProject: () => ProjectMetadata | undefined;
 
+  editGroups: (groups: NonNullable<CanvasDocument['groups']>, nodes?: CanvasNode[], history?: boolean) => void;
   setNodes: (nodes: CanvasNode[], persist?: boolean, recordHistory?: boolean) => void;
   setEdges: (edges: CanvasEdge[], persist?: boolean, recordHistory?: boolean) => void;
   addNode: (
@@ -933,9 +941,9 @@ export interface AppState extends ConfirmationState {
   deleteEdges: (edgeIds: string[]) => void;
   deleteElements: (nodeIds: string[], edgeIds: string[]) => void;
   duplicateNode: (nodeId: string) => CanvasNode | undefined;
-  duplicateSelectedNodes: (explicitIds?: string[]) => CanvasNode[];
+  duplicateSelectedNodes: (explicitIds?: string[], placement?: GroupPlacement) => CanvasNode[];
   copySelectedNodes: (explicitIds?: string[]) => number;
-  pasteClipboardNodes: (anchorFlowPos?: { x: number; y: number }) => CanvasNode[];
+  pasteClipboardNodes: (anchorFlowPos?: { x: number; y: number }, placement?: GroupPlacement, mode?: 'duplicate') => CanvasNode[];
   alignSelectedNodes: (
     mode: AlignMode,
     measured: Record<string, { width?: number; height?: number }>,
@@ -943,7 +951,7 @@ export interface AppState extends ConfirmationState {
   branchNode: (nodeId: string) => CanvasNode | undefined;
   connectNodes: (source: string, target: string, sourceHandle?: string | null, targetHandle?: string | null) => void;
   selectNode: (nodeId: string | null) => void;
-  setSelectedNodeIds: (ids: string[]) => void;
+  setSelectedNodeIds: (ids: string[], source?: 'group') => void;
   setSelectedEdgeIds: (ids: string[]) => void;
   toggleMinimap: () => void;
   consumeStagePrompt: (projectId: string, canvasId: string, nodeId: string, prompt: string) => void;
@@ -1683,6 +1691,7 @@ function createAppStore(
   activeCanvasId: null,
   canvases: {},
   selectedNodeId: null,
+  groupSelection: false,
   selectedNodeIds: [],
   selectedEdgeIds: [],
   clipboard: null,
@@ -1993,6 +2002,7 @@ function createAppStore(
           canvases: canvasMap,
           canvasMediaHealth: { ...state.canvasMediaHealth, [key]: {} },
           selectedNodeId: null,
+          groupSelection: false,
           selectedNodeIds: [],
           selectedEdgeIds: [],
           syncState: 'synced',
@@ -2032,6 +2042,7 @@ function createAppStore(
         activeProjectId: null,
         activeCanvasId: null,
         selectedNodeId: null,
+        groupSelection: false,
         selectedNodeIds: [],
         canUndo: false,
         canRedo: false,
@@ -2048,6 +2059,7 @@ function createAppStore(
       activeProjectId: nextActive,
       activeCanvasId: nextCanvasId,
       selectedNodeId: null,
+      groupSelection: false,
       selectedNodeIds: [],
       selectedEdgeIds: [],
       canUndo: nextKey ? (state.historyPast[nextKey]?.length ?? 0) > 0 : false,
@@ -2083,6 +2095,7 @@ function createAppStore(
         : state.canvases,
       route: 'workspace',
       selectedNodeId: null,
+      groupSelection: false,
       selectedNodeIds: [],
       syncState: 'synced',
     }));
@@ -2227,6 +2240,7 @@ function createAppStore(
           canvases: { ...state.canvases, [key]: canvas },
           canvasMediaHealth: { ...state.canvasMediaHealth, [key]: {} },
           selectedNodeId: null,
+          groupSelection: false,
           selectedNodeIds: [],
           selectedEdgeIds: [],
           syncState: 'synced',
@@ -2282,6 +2296,7 @@ function createAppStore(
         canvases: { ...state.canvases, [canvasKey(projectId, canvas.id)]: canvas },
         activeSessionId: { ...state.activeSessionId, [canvasKey(projectId, canvas.id)]: '' },
         selectedNodeId: null,
+        groupSelection: false,
         selectedNodeIds: [],
       }));
       void get().loadSessions(projectId, canvas.id);
@@ -2378,6 +2393,7 @@ function createAppStore(
       : structuredClone({
           nodes: current!.nodes,
           edges: current!.edges,
+          groups: current!.groups,
         });
     const nextPast = [...(historyPast[key] ?? []), snap].slice(-50);
     set((state) => ({
@@ -2402,6 +2418,7 @@ function createAppStore(
       fields: prev.fields && recoveryFields(current),
       nodes: current.nodes,
       edges: current.edges,
+      groups: current.groups,
     });
     const nextFuture = [currentSnap, ...(historyFuture[key] ?? [])].slice(0, 50);
 
@@ -2410,6 +2427,7 @@ function createAppStore(
 
     set((state) => {
       const nextSelected = state.selectedNodeIds.filter((id) => validIds.has(id));
+      const groupSelection = (state.groupSelection || nextSelected.length > 1) && includesWholeGroup(prev.groups, new Set(nextSelected));
       return {
         canvases: {
           ...state.canvases,
@@ -2418,6 +2436,7 @@ function createAppStore(
             ...(prev.fields && recoveryFields(prev.fields)),
             nodes: restoredNodes,
             edges: structuredClone(prev.edges),
+            groups: structuredClone(prev.groups ?? []),
             updatedAt: new Date().toISOString(),
           },
         },
@@ -2426,7 +2445,7 @@ function createAppStore(
         canUndo: nextPast.length > 0,
         canRedo: nextFuture.length > 0,
         selectedNodeIds: nextSelected,
-        selectedNodeId: nextSelected[0] ?? null,
+        groupSelection, selectedNodeId: groupSelection ? null : nextSelected[0] ?? null,
         selectedEdgeIds: [],
       };
     });
@@ -2447,6 +2466,7 @@ function createAppStore(
       fields: next.fields && recoveryFields(current),
       nodes: current.nodes,
       edges: current.edges,
+      groups: current.groups,
     });
     const nextPast = [...(historyPast[key] ?? []), currentSnap].slice(-50);
 
@@ -2455,6 +2475,7 @@ function createAppStore(
 
     set((state) => {
       const nextSelected = state.selectedNodeIds.filter((id) => validIds.has(id));
+      const groupSelection = (state.groupSelection || nextSelected.length > 1) && includesWholeGroup(next.groups, new Set(nextSelected));
       return {
         canvases: {
           ...state.canvases,
@@ -2463,6 +2484,7 @@ function createAppStore(
             ...(next.fields && recoveryFields(next.fields)),
             nodes: restoredNodes,
             edges: structuredClone(next.edges),
+            groups: structuredClone(next.groups ?? []),
             updatedAt: new Date().toISOString(),
           },
         },
@@ -2471,10 +2493,23 @@ function createAppStore(
         canUndo: nextPast.length > 0,
         canRedo: nextFuture.length > 0,
         selectedNodeIds: nextSelected,
-        selectedNodeId: nextSelected[0] ?? null,
+        groupSelection, selectedNodeId: groupSelection ? null : nextSelected[0] ?? null,
         selectedEdgeIds: [],
       };
     });
+    void get().saveActiveCanvas();
+  },
+
+  editGroups: (groups, nodes, history = true) => {
+    const current = get().getActiveCanvas();
+    if (!current) return;
+    const key = canvasKey(current.projectId, current.id);
+    const next = { ...current, nodes: nodes ?? current.nodes, groups: normalizeGroups(groups, nodes ?? current.nodes), updatedAt: new Date().toISOString() };
+    if (history) get().pushHistorySnapshot();
+    set(state => ({
+      canvases: { ...state.canvases, [key]: next },
+      selectedEdgeIds: [],
+    }));
     void get().saveActiveCanvas();
   },
 
@@ -2491,10 +2526,10 @@ function createAppStore(
       return {
         canvases: {
           ...state.canvases,
-          [key]: { ...current, nodes, updatedAt: new Date().toISOString() },
+          [key]: { ...current, nodes, ...(current.groups && nodes.length < current.nodes.length && { groups: normalizeGroups(current.groups, nodes) }), updatedAt: new Date().toISOString() },
         },
         selectedNodeIds: nextSelected,
-        selectedNodeId: nextSelected[0] ?? null,
+        selectedNodeId: state.groupSelection ? null : nextSelected[0] ?? null,
       };
     });
     if (persist) void get().saveActiveCanvas();
@@ -2641,6 +2676,7 @@ function createAppStore(
         [key]: nextCanvasDoc,
       },
       selectedNodeId: id,
+      groupSelection: false,
       selectedNodeIds: [id],
       selectedEdgeIds: [],
     }));
@@ -2798,12 +2834,15 @@ function createAppStore(
     const validEdgeIds = new Set(survivingEdges.map((e) => e.id));
     set((state) => {
       const nextSelectedNodes = state.selectedNodeIds.filter((id) => !removeNodeSet.has(id));
+      const groups = current.groups && normalizeGroups(current.groups, nextNodes);
+      const groupSelection = state.groupSelection && includesWholeGroup(groups, new Set(nextSelectedNodes));
       return {
         canvases: {
           ...state.canvases,
-          [key]: { ...current, nodes: nextNodes, edges: survivingEdges, updatedAt: nowIso },
+          [key]: { ...current, nodes: nextNodes, ...(groups && { groups }), edges: survivingEdges, updatedAt: nowIso },
         },
-        selectedNodeId: nextSelectedNodes[0] ?? null,
+        selectedNodeId: groupSelection ? null : nextSelectedNodes[0] ?? null,
+        groupSelection,
         selectedNodeIds: nextSelectedNodes,
         selectedEdgeIds: state.selectedEdgeIds.filter((id) => validEdgeIds.has(id)),
       };
@@ -2823,10 +2862,7 @@ function createAppStore(
     get().deleteElements([], edgeIds);
   },
 
-  duplicateNode: (nodeId) => {
-    const duplicated = get().duplicateSelectedNodes([nodeId]);
-    return duplicated[0];
-  },
+  duplicateNode: (nodeId) => get().duplicateSelectedNodes([nodeId])[0],
 
   copySelectedNodes: (explicitIds) => {
     const canvas = get().getActiveCanvas();
@@ -2837,11 +2873,13 @@ function createAppStore(
     const nodes = canvas.nodes.filter((n) => idSet.has(n.id));
     if (nodes.length === 0) return 0;
     const edges = canvas.edges.filter((e) => idSet.has(e.source) && idSet.has(e.target));
-    set({ clipboard: structuredClone({ nodes, edges }) });
+    // A single remaining member and its frame have separate clipboard actions.
+    const withGroups = canvas.groups && (ids.length > 1 || (!explicitIds && get().groupSelection));
+    set({ clipboard: structuredClone({ nodes, edges, ...(withGroups && { groups: completeGroups(canvas.groups, idSet) }) }) });
     return nodes.length;
   },
 
-  pasteClipboardNodes: (anchorFlowPos) => {
+  pasteClipboardNodes: (anchorFlowPos, placement, mode) => {
     const { activeProjectId, activeCanvasId, canvases, clipboard, locale } = get();
     if (!activeProjectId || !activeCanvasId || !clipboard || clipboard.nodes.length === 0) return [];
     const key = canvasKey(activeProjectId, activeCanvasId);
@@ -2849,63 +2887,17 @@ function createAppStore(
     if (!current) return [];
 
     get().pushHistorySnapshot();
-    const minX = Math.min(...clipboard.nodes.map((n) => n.position.x));
-    const minY = Math.min(...clipboard.nodes.map((n) => n.position.y));
-    const offsetX = anchorFlowPos ? anchorFlowPos.x - minX : 48;
-    const offsetY = anchorFlowPos ? anchorFlowPos.y - minY : 48;
-    const idMap = new Map<string, string>();
     const suffix = locale === 'zh-CN' ? ' (副本)' : ' (Copy)';
 
-    const pastedNodes = clipboard.nodes.map((src, idx) => {
-      const node = structuredClone(src);
-      node.id = `node-${src.type}-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 5)}`;
-      idMap.set(src.id, node.id);
-      node.position = { x: Math.round(src.position.x + offsetX), y: Math.round(src.position.y + offsetY) };
-      node.data.label += suffix;
-      node.data.status = 'idle';
-      node.data.stale = false;
-      node.data.staleReason = undefined;
-      node.data.staleSince = undefined;
-      node.data.errorMessage = undefined;
-      return node;
-    });
-
-    for (const { data } of pastedNodes) {
-      for (const shot of data.scriptShots ?? []) {
-        const hadVisual = shot.imageNodeId || shot.videoNodeId;
-        if (shot.imageNodeId) shot.imageNodeId = idMap.get(shot.imageNodeId);
-        if (shot.videoNodeId) shot.videoNodeId = idMap.get(shot.videoNodeId);
-        if (hadVisual && !shot.imageNodeId && !shot.videoNodeId) shot.visualBindingDetached = true;
-        if (shot.audioNodeId) shot.audioNodeId = idMap.get(shot.audioNodeId);
-      }
-    }
-    const pastedEdges: CanvasEdge[] = clipboard.edges
-      .map((e, idx) => {
-        const s = idMap.get(e.source);
-        const t = idMap.get(e.target);
-        if (!s || !t) return null;
-        return {
-          ...structuredClone(e),
-          id: `edge-${s}-${t}-${idx}-${Date.now().toString(36)}`,
-          source: s,
-          target: t,
-        };
-      })
-      .filter((e): e is CanvasEdge => e !== null);
-
-    const pastedIds = pastedNodes.map((n) => n.id);
-    const nextCanvasDoc: CanvasDocument = {
-      ...current,
-      nodes: [...current.nodes, ...pastedNodes],
-      edges: [...current.edges, ...pastedEdges],
-      updatedAt: new Date().toISOString(),
-    };
+    const duplicateSizes = mode === 'duplicate' ? placement?.measured ?? get().canvasMeasurements ?? {} : undefined;
+    const { nextCanvasDoc, pastedIds, pastedNodes, groupSelection } = pasteCanvas(current, clipboard, suffix, anchorFlowPos, placement, duplicateSizes);
     set((state) => ({
       canvases: {
         ...state.canvases,
         [key]: nextCanvasDoc,
       },
-      selectedNodeId: pastedIds[0] ?? null,
+      selectedNodeId: groupSelection ? null : pastedIds[0] ?? null,
+      groupSelection,
       selectedNodeIds: pastedIds,
       selectedEdgeIds: [],
     }));
@@ -2916,10 +2908,10 @@ function createAppStore(
     return pastedNodes;
   },
 
-  duplicateSelectedNodes: (explicitIds) => {
+  duplicateSelectedNodes: (explicitIds, placement) => {
     const count = get().copySelectedNodes(explicitIds);
     if (count === 0) return [];
-    return get().pasteClipboardNodes();
+    return get().pasteClipboardNodes(undefined, placement, 'duplicate');
   },
 
   alignSelectedNodes: (mode, measured) => {
@@ -2929,6 +2921,7 @@ function createAppStore(
     const current = canvases[key];
     if (!current) return;
 
+    if (includesWholeGroup(current.groups, new Set(selectedNodeIds))) return;
     const aligned = computeAlignedPositions(current.nodes, selectedNodeIds, measured, mode);
     if (aligned.size === 0) return;
 
@@ -2994,6 +2987,7 @@ function createAppStore(
         },
       },
       selectedNodeId: id,
+      groupSelection: false,
       selectedNodeIds: [id],
     }));
     void get().saveActiveCanvas();
@@ -3196,12 +3190,12 @@ function createAppStore(
     }
     set({
       selectedNodeId: nodeId,
-      selectedNodeIds: nextIds,
+      groupSelection: false, selectedNodeIds: nextIds,
       selectedEdgeIds: [],
     });
   },
 
-  setSelectedNodeIds: (ids) => {
+  setSelectedNodeIds: (ids, source) => {
     const state = get();
     const active =
       state.activeProjectId && state.activeCanvasId
@@ -3209,16 +3203,18 @@ function createAppStore(
         : undefined;
     const validSet = active ? new Set(active.nodes.map((n) => n.id)) : null;
     const filteredIds = validSet ? ids.filter((id) => validSet.has(id)) : ids;
-    const nextPrimary = filteredIds[0] ?? null;
+    const groupSelection = (source === 'group' || filteredIds.length > 1) &&
+      includesWholeGroup(active?.groups, new Set(filteredIds));
+    const nextPrimary = groupSelection ? null : filteredIds[0] ?? null;
     if (
-      state.selectedNodeId === nextPrimary &&
+      state.groupSelection === groupSelection && state.selectedNodeId === nextPrimary &&
       filteredIds.length === state.selectedNodeIds.length &&
       filteredIds.every((id, i) => id === state.selectedNodeIds[i])
     ) {
       return;
     }
     set({
-      selectedNodeIds: filteredIds,
+      groupSelection, selectedNodeIds: filteredIds,
       selectedNodeId: nextPrimary,
     });
   },
@@ -3493,6 +3489,7 @@ function createAppStore(
         tags: input.tags,
         nodes: canvas.nodes,
         edges: canvas.edges,
+        groups: canvas.groups,
       });
       set((state) => ({
         templates: [created, ...state.templates.filter((t) => t.id !== created.id)],
@@ -3534,6 +3531,7 @@ function createAppStore(
         : state.canvases,
       route: 'workspace',
       selectedNodeId: null,
+      groupSelection: false,
       selectedNodeIds: [],
       syncState: 'synced',
       canUndo: false,
@@ -3562,6 +3560,7 @@ function createAppStore(
         canvases: { ...state.canvases, [canvasKey(projectId, canvas.id)]: canvas },
         activeSessionId: { ...state.activeSessionId, [canvasKey(projectId, canvas.id)]: '' },
         selectedNodeId: null,
+        groupSelection: false,
         selectedNodeIds: [],
         canUndo: false,
         canRedo: false,

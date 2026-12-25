@@ -1,6 +1,7 @@
+import { normalizeGroups } from '../../../shared/canvas-groups.ts';
 import type { StoreApi } from 'zustand';
 import type { AppState } from './useAppStore';
-import type { CanvasDocument } from '@shared/types';
+import type { CanvasDocument, CanvasGroup } from '@shared/types';
 
 function equal(a: unknown, b: unknown) {
   return a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -43,6 +44,23 @@ function mergeItems<T extends { id: string }>(
   return result;
 }
 
+function mergeGroup(base: CanvasGroup, local: CanvasGroup, remote: CanvasGroup, prior: CanvasGroup[]) {
+  const merged = mergeFields(base, local, remote, prior);
+  if (!prior.length && (equal(base.nodeIds, local.nodeIds) || equal(base.nodeIds, remote.nodeIds))) return merged;
+
+  // Replay membership changes per node, including edits undone after a lost ACK.
+  const previous = [base, ...prior].map(group => new Set(group.nodeIds));
+  const selected = new Set(local.nodeIds);
+  const members = new Set(remote.nodeIds);
+  for (const id of members) {
+    if (!selected.has(id) && previous.some(ids => ids.has(id))) members.delete(id);
+  }
+  for (const id of selected) {
+    if (previous.some(ids => !ids.has(id))) members.add(id);
+  }
+  return { ...merged, nodeIds: [...members] };
+}
+
 export function reconcileCanvas(local: CanvasDocument, remote: CanvasDocument, base: CanvasDocument | undefined, ...prior: CanvasDocument[]) {
   if (!base) throw new Error('Missing original canvas for revision conflict');
   const nodes = mergeItems(base.nodes, local.nodes, remote.nodes, prior.map(doc => doc.nodes), (before, edit, latest, sent) => ({
@@ -57,6 +75,9 @@ export function reconcileCanvas(local: CanvasDocument, remote: CanvasDocument, b
   }
   return {
     ...remote, nodes, edges,
+    ...((base.groups || local.groups || remote.groups) && {
+      groups: normalizeGroups(mergeItems(base.groups ?? [], local.groups ?? [], remote.groups ?? [], prior.map(doc => doc.groups ?? []), mergeGroup), nodes),
+    }),
     ...mergeFields(fields(base), fields(local), fields(remote), prior.map(fields)),
   };
 }
@@ -116,7 +137,7 @@ export async function rebaseConflict(
   // Ask only when assuming a lost response changes the actual merge.
   const { name, viewport, consistencyLock, nodes, edges } = latest;
   const committed = prior.find(doc => doc.name === name && equal(doc.viewport, viewport) &&
-    equal(doc.consistencyLock, consistencyLock) && equal(doc.nodes, nodes) && equal(doc.edges, edges));
+    equal(doc.consistencyLock, consistencyLock) && equal(doc.nodes, nodes) && equal(doc.edges, edges) && equal(doc.groups ?? [], latest.groups ?? []));
   const base = originals.get(current);
   const independent = reconcileCanvas(current, latest, base);
   let merged: CanvasDocument = independent;
@@ -142,7 +163,7 @@ export async function rebaseConflict(
     canvases: { ...state.canvases, [key]: visible },
     ...(!keepHistory && {
       historyPast: { ...state.historyPast, [key]: [{
-        nodes: previous.nodes, edges: previous.edges,
+        nodes: previous.nodes, edges: previous.edges, ...(previous.groups && { groups: previous.groups }),
         fields: { name: previous.name, viewport: previous.viewport, consistencyLock: previous.consistencyLock },
       }] },
       historyFuture: { ...state.historyFuture, [key]: [] },

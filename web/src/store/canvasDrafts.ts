@@ -92,7 +92,7 @@ export function recoveryFields({ name, viewport, consistencyLock }: Pick<CanvasD
 }
 
 export function recoveryHistory(current: CanvasDocument) {
-  return [{ nodes: current.nodes, edges: current.edges, fields: recoveryFields(current) }];
+  return [{ nodes: current.nodes, edges: current.edges, ...(current.groups && { groups: current.groups }), fields: recoveryFields(current) }];
 }
 
 export function recoverDraft(draft: CanvasDraft, current: CanvasDocument) {

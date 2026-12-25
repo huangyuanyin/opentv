@@ -1,3 +1,5 @@
+import { normalizeGroups } from '../../shared/canvas-groups.ts';
+import { computeCanvasRevision } from './canvas-revision.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { settleVideoOrder } from './video-order.ts';
@@ -280,6 +282,7 @@ export interface CreateProjectInput {
   initialCanvasName?: string;
   initialNodes?: CanvasNode[];
   initialEdges?: CanvasEdge[];
+  initialGroups?: CanvasDocument['groups'];
 }
 
 function hasDimensions({ width, height }: { width?: number; height?: number }) {
@@ -308,36 +311,7 @@ export interface SaveAssetBufferOptions {
 
 export const CANVAS_REVISION_PATTERN = /^[a-f0-9]{64}$/;
 
-function canonicalizeValue(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(canonicalizeValue);
-  }
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
-      const v = (value as Record<string, unknown>)[key];
-      if (v !== undefined) {
-        out[key] = canonicalizeValue(v);
-      }
-    }
-    return out;
-  }
-  return value;
-}
-
-export function computeCanvasRevision(
-  canvas: Pick<CanvasDocument, 'id' | 'projectId' | 'name' | 'nodes' | 'edges' | 'consistencyLock'>,
-): string {
-  const payload = canonicalizeValue({
-    id: canvas.id,
-    projectId: canvas.projectId,
-    name: canvas.name,
-    nodes: canvas.nodes,
-    edges: canvas.edges,
-    consistencyLock: canvas.consistencyLock ?? null,
-  });
-  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-}
+export { computeCanvasRevision } from './canvas-revision.ts';
 
 export class CanvasRevisionConflictError extends Error {
   readonly code = 'CANVAS_REVISION_CONFLICT';
@@ -684,6 +658,7 @@ export class ProjectStore {
       name: canvasName,
       nodes: input.initialNodes ?? [],
       edges: input.initialEdges ?? [],
+      ...(input.initialGroups && { groups: normalizeGroups(input.initialGroups, input.initialNodes ?? []) }),
       viewport: { x: 0, y: 0, zoom: 1 },
       createdAt: now,
       updatedAt: now,
@@ -990,6 +965,7 @@ export class ProjectStore {
       name?: string; locale?: string;
       nodes?: CanvasNode[];
       edges?: CanvasEdge[];
+      groups?: CanvasDocument['groups'];
       viewport?: CanvasViewport;
       activate?: boolean;
       agentSource?: { canvasId: string; revision: string };
@@ -1021,6 +997,7 @@ export class ProjectStore {
         name,
         nodes: input.nodes ?? [],
         edges: input.edges ?? [],
+        ...(input.groups && { groups: normalizeGroups(input.groups, input.nodes ?? []) }),
         viewport: input.viewport ?? { x: 0, y: 0, zoom: 1 },
         createdAt: now,
         updatedAt: now,
@@ -1056,7 +1033,7 @@ export class ProjectStore {
     projectId: string,
     canvasId: string,
     patch: Partial<
-      Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'viewport' | 'consistencyLock'>
+      Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'groups' | 'viewport' | 'consistencyLock'>
     >,
     options?: CanvasWriteOptions,
   ): Promise<CanvasDocument> {
@@ -1092,7 +1069,7 @@ export class ProjectStore {
     projectId: string,
     canvasId: string,
     patch: Partial<
-      Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'viewport' | 'consistencyLock'>
+      Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'groups' | 'viewport' | 'consistencyLock'>
     >,
     options?: CanvasWriteOptions,
   ): Promise<CanvasDocument> {
@@ -1117,6 +1094,7 @@ export class ProjectStore {
     const updated: CanvasDocument = attachCanvasRevision({
       ...existing,
       ...patch,
+      ...((patch.groups ?? existing.groups) && { groups: normalizeGroups(patch.groups ?? existing.groups, patch.nodes ?? existing.nodes) }),
       schemaVersion: PROJECT_SCHEMA_VERSION,
       id: existing.id,
       projectId: project.id,
@@ -1151,10 +1129,10 @@ export class ProjectStore {
     projectId: string,
     canvasId: string | undefined,
     mutator: (canvas: CanvasDocument) => Promise<{
-      patch: Partial<Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'viewport' | 'consistencyLock'>>;
+      patch: Partial<Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'groups' | 'viewport' | 'consistencyLock'>>;
       meta: T;
     }> | {
-      patch: Partial<Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'viewport' | 'consistencyLock'>>;
+      patch: Partial<Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'groups' | 'viewport' | 'consistencyLock'>>;
       meta: T;
     },
     options?: CanvasWriteOptions,
@@ -1231,6 +1209,7 @@ export class ProjectStore {
       name: newName?.trim() || `${source.name} ${(await this.creationNames(locale)).copy}`,
       nodes: structuredClone(source.nodes),
       edges: structuredClone(source.edges),
+      groups: structuredClone(source.groups),
       viewport: source.viewport ? { ...source.viewport } : undefined,
       activate: true,
       preserveLipsyncConflicts: true,
