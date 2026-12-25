@@ -1092,6 +1092,12 @@ export class ProjectStore {
     const now = new Date().toISOString();
 
     const input = patch.groups === undefined ? existing.groups : patch.groups;
+    if (patch.nodes && patch.groups === undefined && existing.groups?.length) {
+      const groupIds = new Set(existing.groups.map(g => g.id));
+      if (patch.nodes.some(n => groupIds.has(n.id))) {
+        throw new ProjectSchemaError('Node ID conflicts with an existing canvas group.');
+      }
+    }
     const groups = input === undefined ? undefined : normalizeGroups(input, patch.nodes ?? existing.nodes);
     if (patch.groups !== undefined && (!Array.isArray(patch.groups) || patch.groups.length !== groups?.length)) {
       throw new ProjectSchemaError('Invalid canvas groups. Use an empty array to clear groups.');

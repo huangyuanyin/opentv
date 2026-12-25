@@ -11,6 +11,14 @@ export function groupHistory(before: CanvasDocument, after: CanvasHistorySnapsho
   return { nodes, edges, groups: groups ?? [], groupEdit: { groups: after.groups ?? [], moved } };
 }
 
+function groupOwners(groups: CanvasDocument['groups']) {
+  const owners = new Map<string, string>();
+  for (const group of groups ?? []) {
+    for (const id of group.nodeIds) owners.set(id, group.id);
+  }
+  return owners;
+}
+
 export function restoreGroupEdit(current: CanvasDocument, snapshot: CanvasHistorySnapshot): CanvasHistorySnapshot {
   const edit = snapshot.groupEdit;
   if (!edit) return snapshot;
@@ -22,19 +30,26 @@ export function restoreGroupEdit(current: CanvasDocument, snapshot: CanvasHistor
   });
   const live = new Map(current.groups?.map(g => [g.id, g]));
   const after = new Map(edit.groups.map(g => [g.id, g]));
+  // Restore a node's previous group only if nobody has reassigned it since.
+  const writtenOwner = groupOwners(edit.groups);
+  const liveOwner = groupOwners(current.groups);
+  const reassigned = (id: string) => writtenOwner.get(id) !== liveOwner.get(id);
   const restored = (snapshot.groups ?? []).flatMap(group => {
     const saved = live.get(group.id);
     live.delete(group.id);
     const base = after.get(group.id);
-    if (!base) return [saved ?? group];
+    if (!base) return [saved ?? { ...group, nodeIds: group.nodeIds.filter(id => !reassigned(id)) }];
     if (!saved) return [];
+    const next = { ...group, nodeIds: saved.nodeIds };
+    if (JSON.stringify(group.nodeIds) !== JSON.stringify(base.nodeIds)) {
+      next.nodeIds = [...group.nodeIds.filter(id => !reassigned(id)), ...saved.nodeIds.filter(reassigned)];
+    }
     // Revert only fields that still have the value written by this command.
-    const next = { ...group };
-    for (const key of ['name', 'color', 'padding', 'nodeIds'] as const) {
+    for (const key of ['name', 'color', 'padding'] as const) {
       if (JSON.stringify(base[key]) !== JSON.stringify(saved[key])) Object.assign(next, { [key]: saved[key] });
     }
     return [next];
   });
-  for (const g of live.values()) if (!after.has(g.id)) restored.push(g);
+  for (const g of live.values()) restored.push({ ...g, nodeIds: g.nodeIds.filter(reassigned) });
   return { nodes, edges: current.edges, groups: normalizeGroups(restored, nodes) };
 }

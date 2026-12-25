@@ -125,6 +125,20 @@ test('draft recovery sanitizes groups in edits, bases and history before conflic
   assert.deepEqual(sameRevision.future[0].groups, [left]);
 });
 
+test('draft history distinguishes ungrouped snapshots from legacy snapshots', async t => {
+  const { server } = await loadCanvasStore(t);
+  const { encodeDraft, decodeDraft, recoverDraft } = await server.ssrLoadModule('/src/store/canvasDrafts.ts');
+  const disk = { ...doc, groups: [left] };
+  const snapshot = { nodes, edges: doc.edges, groups: undefined };
+  const key = ['local', '/test', 'p', 'a', 'writer'];
+  const recover = (payload: string) => recoverDraft(decodeDraft(key, payload), disk);
+  const fresh = recover(encodeDraft(disk, [snapshot], [snapshot]));
+  assert.deepEqual(fresh.past[0].groups, []);
+  assert.deepEqual(fresh.future[0].groups, []);
+  const legacy = recover(JSON.stringify({ canvas: disk, past: [snapshot], future: [] }));
+  assert.deepEqual(legacy.past[0].groups, [left]);
+});
+
 test('creating and duplicating groups works without crypto.randomUUID', async t => {
   const { useAppStore: store, server, api, canvasSaves } = await loadCanvasStore(t);
   api.saveCanvas = async (_: string, canvas: CanvasDocument) => canvas;
@@ -156,6 +170,10 @@ test('canvas writes reject invalid groups, preserve omitted groups and allow exp
   const patch = (groups?: unknown) => store.updateCanvas(project.id, canvas.id,
     groups === undefined ? {} : { groups: groups as CanvasGroup[] });
   assert.deepEqual((await patch()).groups, [left]);
+  await assert.rejects(store.addNode(project.id, canvas.id, { id: left.id, type: 'text' }), /group/i);
+  const unchanged = await store.getCanvas(project.id, canvas.id);
+  assert.deepEqual(unchanged.groups, [left]);
+  assert.deepEqual(unchanged.nodes, nodes);
   for (const value of [false, 0, '', null, 5, [null], [{ id: 'broken' }]]) {
     await assert.rejects(patch(value), /groups/);
     const raw = await readFile(join(project.rootDir, project.canvases[0].file), 'utf8');
@@ -203,6 +221,24 @@ test('group undo and redo preserve remote nodes, outputs, edges and independent 
   state.undo();
   state.undo();
   await check('Remote', nodes[0].position);
+});
+
+test('group undo and redo preserve concurrent additions and transfers between groups', async t => {
+  const { server } = await loadCanvasStore(t);
+  const { groupHistory, restoreGroupEdit } = await server.ssrLoadModule('/src/store/canvasHistory.ts');
+  const scene = (...nodeIds: string[]) => ({ ...doc, groups: [{ ...left, nodeIds }] });
+  const removal = groupHistory(scene('0', '1'), scene('0'));
+  const live = scene('0', '2');
+  const undone = restoreGroupEdit(live, removal);
+  assert.deepEqual(undone.groups, scene('0', '1', '2').groups);
+  assert.deepEqual(restoreGroupEdit(undone, groupHistory(live, undone)).groups, live.groups);
+  const addition = groupHistory(scene('0'), scene('0', '1'));
+  assert.deepEqual(restoreGroupEdit(scene('0', '1', '2'), addition).groups, live.groups);
+  const transferred = { ...doc, groups: [{ ...left, nodeIds: ['0'] }, { ...right, nodeIds: ['2', '3', '1'] }] };
+  assert.deepEqual(restoreGroupEdit(transferred, removal).groups, transferred.groups);
+  const rename = groupHistory(scene('0', '1'), { ...doc, groups: [{ ...left, name: 'Local' }] });
+  const reordered = { ...doc, groups: [{ ...left, name: 'Local', nodeIds: ['1', '0'] }] };
+  assert.deepEqual(restoreGroupEdit(reordered, rename).groups, scene('1', '0').groups);
 });
 
 test('damaged draft groups cannot silently clear saved groups on recovery', async t => {
