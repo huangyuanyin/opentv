@@ -19,6 +19,11 @@ export type TemplateInput = CanvasGraph & Pick<WorkflowTemplate, 'name'> &
 
 export const defaultGroupColor = '#3b82f6';
 
+export function createGroupId() {
+  const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  return 'group-' + id;
+}
+
 // Keep direct memberships from older nested documents. A container without
 // members has no representation in the flat canvas or in the node list.
 export function normalizeGroups(input: CanvasGroup[] | undefined, nodes: Pick<CanvasNode, 'id'>[]) {
@@ -77,6 +82,6 @@ export function completeGroups(groups: CanvasGroup[] | undefined, selected: Set<
 export function remapGroups(groups: CanvasGroup[] | undefined, ids: Map<string, string>) {
   const complete = completeGroups(groups, new Set(ids.keys()));
   return normalizeGroups(complete, Array.from(ids.keys(), id => ({ id }))).map(g => ({
-    ...g, id: 'group-' + crypto.randomUUID(), nodeIds: g.nodeIds.map(id => ids.get(id)!),
+    ...g, id: createGroupId(), nodeIds: g.nodeIds.map(id => ids.get(id)!),
   }));
 }

@@ -29,7 +29,7 @@ export function groupToolbarPosition(
   // The title extends 28 screen pixels above the frame regardless of zoom.
   if (right <= 0 || left >= width || bottom <= 0 || top - 28 >= height) return null;
   const center = (left + right) / 2;
-  const inset = Math.min(width / 2, multi ? 112 : 175);
+  const inset = Math.min(width / 2, multi ? 180 : 175);
   return {
     left: Math.max(inset, Math.min(width - inset, center)),
     top: top >= 78 ? Math.min(height - 50, top - 76) : bottom + 56 < height ? Math.max(8, bottom + 8) : 8,

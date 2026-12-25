@@ -3,7 +3,7 @@ import type { CanvasDocument } from '@shared/types';
 import { api } from '../api/client';
 import type { AppState } from './useAppStore';
 import { captureDraft, draftMatches, draftScope, draftWriter, recoverDraft, type DraftKey } from './canvasDrafts';
-import { canvasBase, originals, rememberCanvasBase } from './canvasBase';
+import { canvasBase, canvasUpdate, originals, rememberCanvasBase } from './canvasBase';
 
 declare const __OPENTV_MOUNTED__: boolean;
 const mounted = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
@@ -79,7 +79,7 @@ export function canvasPersistence({
     originals.set(saved, saved);
     // A rebase can replace the queued snapshot without replacing its write closure.
     acknowledged.set(sent, saved);
-    set(state => ({ canvases: { ...state.canvases, [key]: saved } }));
+    set(state => canvasUpdate(state, key, saved));
     return true;
   }
 
@@ -167,7 +167,7 @@ export function canvasPersistence({
         }
         const { finishCanvasWrite } = await import('./writeCanvas');
         await finishCanvasWrite({
-          activeProjectId, get, set, key, clientSaveId, unacknowledged, rebase, originals, queued, acknowledge,
+          activeProjectId, get, set, key, clientSaveId, unacknowledged, rebase, originals, queued, acknowledge, canvasUpdate,
         }, sent, response);
       }, retireDraft, () => {
         queued.delete(key);

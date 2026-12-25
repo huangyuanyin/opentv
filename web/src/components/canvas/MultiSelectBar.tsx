@@ -85,6 +85,8 @@ export const MultiSelectBar: React.FC<MultiSelectBarProps> = ({
   if (grouping?.multiBounds) {
     return (
       <div className="otv-multiselect-bar otv-group-bar nowheel" style={style} role="toolbar" aria-label={canvasGroup.actions}>
+        <Button size="sm" variant="plain" icon={<RiPlayLine size={16} />} disabled={Boolean(runDisabledReason)}
+          title={runDisabledReason ?? canvasGroup.runSelected} onClick={onRunSelected}>{canvasGroup.runSelected}</Button>
         <Button size="sm" variant="plain" icon={<DuplicateIcon size={16} />} onClick={onDuplicateSelected}>
           {canvasGroup.duplicate}
         </Button>

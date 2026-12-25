@@ -15,7 +15,7 @@ import { openskydiveZh, voiceCompanionZh, voiceLauncherZh } from './openskydive.
 import { BRAND } from '../../../shared/brand.ts';
 export const zh = {
   canvasGroup: {
-    selection: (count: number) => `已选 ${count} 个节点`, duplicate: '创建副本',
+    selection: (count: number) => `已选 ${count} 个节点`, duplicate: '创建副本', runSelected: '批量运行',
     search: '搜索分组、节点、提示词或模型…',
     grid: '宫格排列', horizontal: '水平排列', vertical: '垂直排列',
     preview: '切换宫格预览', actions: '分组操作',

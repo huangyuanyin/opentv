@@ -15,7 +15,7 @@ import { openskydiveEn, voiceCompanionEn, voiceLauncherEn } from './openskydive.
 import { BRAND } from '../../../shared/brand.ts';
 export const en = {
   canvasGroup: {
-    selection: (count: number) => `${count} nodes selected`, duplicate: 'Duplicate',
+    selection: (count: number) => `${count} nodes selected`, duplicate: 'Duplicate', runSelected: 'Run Selected',
     search: 'Search groups, nodes, prompts or models…',
     grid: 'Grid layout', horizontal: 'Horizontal layout', vertical: 'Vertical layout',
     preview: 'Toggle grid preview', actions: 'Group actions',

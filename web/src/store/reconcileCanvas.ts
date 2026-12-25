@@ -1,4 +1,5 @@
 import { normalizeGroups } from '../../../shared/canvas-groups.ts';
+import type { canvasUpdate } from './canvasBase';
 import type { StoreApi } from 'zustand';
 import type { AppState } from './useAppStore';
 import type { CanvasDocument, CanvasGroup } from '@shared/types';
@@ -83,6 +84,7 @@ export function reconcileCanvas(local: CanvasDocument, remote: CanvasDocument, b
 }
 
 interface RebaseContext {
+  canvasUpdate: typeof canvasUpdate;
   get: StoreApi<AppState>['getState'];
   set: StoreApi<AppState>['setState'];
   key: string;
@@ -114,7 +116,7 @@ export function rebasePending(context: RebaseContext, saved: CanvasDocument, sen
   originals.set(next, saved);
   unacknowledged.delete(key);
   if (current !== sent) rebase(current, next);
-  set(state => ({ canvases: { ...state.canvases, [key]: visible } }));
+  set(state => context.canvasUpdate(state, key, visible));
 }
 
 export async function rebaseConflict(
@@ -160,7 +162,7 @@ export async function rebaseConflict(
   const previous = useDisk ? current : latest;
   unacknowledged.delete(key);
   set(state => ({
-    canvases: { ...state.canvases, [key]: visible },
+    ...context.canvasUpdate(state, key, visible),
     ...(!keepHistory && {
       historyPast: { ...state.historyPast, [key]: [{
         nodes: previous.nodes, edges: previous.edges, ...(previous.groups && { groups: previous.groups }),

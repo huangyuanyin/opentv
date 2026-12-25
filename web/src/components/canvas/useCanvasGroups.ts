@@ -1,10 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useReactFlow, type NodeChange } from '@xyflow/react';
-import { defaultGroupColor, normalizeGroups, wrapSelection } from '@shared/canvas-groups';
+import { createGroupId, defaultGroupColor, normalizeGroups, wrapSelection } from '@shared/canvas-groups';
 import { groupFocusViewport } from './groupFocusViewport';
 import { arrangeGroup, type GroupLayout, type GroupView, droppedGroups, groupFrames, selectionBounds, type Measurements } from '@shared/group-layout';
 import type { CanvasDocument, CanvasGroup, CanvasNode } from '@shared/types';
 import { useAppStore } from '@/store/useAppStore';
+import { groupHistory } from '@/store/canvasHistory';
 import { useI18n } from '@/store/useI18n';
 
 export function applyCanvasSelection(changes: NodeChange[], nodes: CanvasNode[]) {
@@ -85,7 +86,7 @@ export function useCanvasGroups(canvas: CanvasDocument | undefined, selection: s
     const names = new Set(groups.map(g => g.name));
     while (names.has(t.title + ' ' + i)) i++;
     edit(wrapSelection(groups, {
-      id: 'group-' + crypto.randomUUID(), name: t.title + ' ' + i,
+      id: createGroupId(), name: t.title + ' ' + i,
       color: defaultGroupColor, nodeIds: selection,
     }));
     useAppStore.getState().setSelectedNodeIds(selection, 'group');
@@ -156,17 +157,17 @@ export function useCanvasGroups(canvas: CanvasDocument | undefined, selection: s
     const active = state.getActiveCanvas();
     if (!before || !active || before.id !== active.id || before.projectId !== active.projectId) return;
     const positions = new Map(before.nodes.map(n => [n.id, n.position]));
-    if (!active.nodes.some(n => {
+    const moved = active.nodes.filter(n => {
       const pos = positions.get(n.id);
       return pos && (n.position.x !== pos.x || n.position.y !== pos.y);
-    })) return;
-    state.pushHistorySnapshot({ nodes: before.nodes, edges: before.edges, groups: before.groups });
-    if (wholeGroup) {
-      void state.saveActiveCanvas();
-    } else if (groups.length) {
-      const next = droppedGroups(groups, before.nodes, active.nodes, measured);
-      if (next !== groups) edit(next, undefined, false);
-    }
+    });
+    if (!moved.length) return;
+    const next = !wholeGroup && groups.length ? droppedGroups(groups, before.nodes, active.nodes, measured) : groups;
+    state.pushHistorySnapshot(wholeGroup || next !== groups || moved.some(n => memberIds.has(n.id))
+      ? groupHistory(before, { ...active, groups: next })
+      : { nodes: before.nodes, edges: before.edges, groups: before.groups });
+    if (wholeGroup) void state.saveActiveCanvas();
+    else if (next !== groups) edit(next, undefined, false);
   }
   return {
     frames, memberIds, selected, multiBounds, groupSelection,

@@ -1091,10 +1091,15 @@ export class ProjectStore {
 
     const now = new Date().toISOString();
 
+    const input = patch.groups === undefined ? existing.groups : patch.groups;
+    const groups = input === undefined ? undefined : normalizeGroups(input, patch.nodes ?? existing.nodes);
+    if (patch.groups !== undefined && (!Array.isArray(patch.groups) || patch.groups.length !== groups?.length)) {
+      throw new ProjectSchemaError('Invalid canvas groups. Use an empty array to clear groups.');
+    }
     const updated: CanvasDocument = attachCanvasRevision({
       ...existing,
       ...patch,
-      ...((patch.groups ?? existing.groups) && { groups: normalizeGroups(patch.groups ?? existing.groups, patch.nodes ?? existing.nodes) }),
+      ...(groups !== undefined && { groups }),
       schemaVersion: PROJECT_SCHEMA_VERSION,
       id: existing.id,
       projectId: project.id,

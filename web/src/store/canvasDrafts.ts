@@ -1,4 +1,5 @@
 import { desktopCanvasDrafts } from '../host';
+import { normalizeGroups } from '../../../shared/canvas-groups.ts';
 import { maxDraftBytes as maxBytes, draftRetention as retention, maxDrafts, type DraftKey } from '../../../shared/canvas-drafts.ts';
 export { draftScope, type DraftKey } from '../../../shared/canvas-drafts.ts';
 import { localPreferences, type Preferences } from './preferences';
@@ -72,6 +73,13 @@ function validGraph(graph: CanvasHistorySnapshot) {
     graph.edges.every(e => typeof e?.id === 'string' && typeof e.source === 'string' && typeof e.target === 'string');
 }
 
+function validGroupEdit({ groupEdit, nodes }: CanvasHistorySnapshot) {
+  if (groupEdit === undefined) return true;
+  return Array.isArray(groupEdit?.groups) && normalizeGroups(groupEdit.groups, nodes).length === groupEdit.groups.length &&
+    Array.isArray(groupEdit.moved) && groupEdit.moved.every(n => typeof n?.id === 'string' &&
+      Number.isFinite(n.position?.x) && Number.isFinite(n.position?.y));
+}
+
 export function decodeDraft(key: DraftKey, payload: string): CanvasDraft | undefined {
   if (typeof payload !== 'string' || new Blob([payload]).size > maxBytes) return;
   try {
@@ -79,6 +87,9 @@ export function decodeDraft(key: DraftKey, payload: string): CanvasDraft | undef
     const valid = (doc: CanvasDocument) => validGraph(doc) && draftMatches(key, key[0], key[1], doc) && typeof doc.name === 'string';
     if (valid(draft.canvas) && (!draft.base || (valid(draft.base) && draft.base.revision === draft.canvas.revision)) &&
         [draft.past, draft.future].every(items => Array.isArray(items) && items.length <= historyDepth && items.every(validGraph))) {
+      // A damaged undo entry must not prevent recovery of the document itself.
+      if (!draft.past.every(validGroupEdit)) draft.past = [];
+      if (!draft.future.every(validGroupEdit)) draft.future = [];
       return draft;
     }
   } catch {
@@ -95,7 +106,27 @@ export function recoveryHistory(current: CanvasDocument) {
   return [{ nodes: current.nodes, edges: current.edges, ...(current.groups && { groups: current.groups }), fields: recoveryFields(current) }];
 }
 
-export function recoverDraft(draft: CanvasDraft, current: CanvasDocument) {
+// Only an explicit empty array means "ungroup all". Wait for the disk snapshot
+// before repairing damage so valid local groups and unrelated saved groups survive.
+function repairGroups<T extends CanvasHistorySnapshot>(graph: T, saved?: CanvasDocument['groups']): T {
+  if (graph.groups === undefined && !saved?.length) return graph;
+  const groups = normalizeGroups(graph.groups, graph.nodes);
+  const intact = Array.isArray(graph.groups) && graph.groups.length === groups.length;
+  return { ...graph, groups: intact || !saved?.length ? groups : normalizeGroups([...groups, ...saved], graph.nodes) };
+}
+
+export function recoverDraft(raw: CanvasDraft, current: CanvasDocument) {
+  const base = raw.base && repairGroups(raw.base);
+  // On conflict, replay no deletion for a damaged group. Its latest members
+  // may exist only in the remote document, outside the draft's node set.
+  const fallback = base && raw.canvas.revision !== current.revision ? base.groups : current.groups;
+  const draft = {
+    ...raw,
+    canvas: repairGroups(raw.canvas, fallback),
+    base,
+    past: raw.past.map(item => repairGroups(item, current.groups)),
+    future: raw.future.map(item => repairGroups(item, current.groups)),
+  };
   if (draft.canvas.revision === current.revision) {
     // The revision omits viewport changes saved by other editors.
     const before = draft.base?.viewport;

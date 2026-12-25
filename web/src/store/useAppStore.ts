@@ -23,7 +23,8 @@ import type { GroupPlacement, Measurements } from '@shared/group-placement';
 import { pasteCanvas } from './pasteCanvas';
 import { canvasPersistence, matchesSavedCanvas } from './canvasPersistence';
 import { recoveryFields, type CanvasDraft, type DraftKey } from './canvasDrafts';
-import { rememberCanvasBase } from './canvasBase';
+import { canvasUpdate, nodeSelectionChange, rememberCanvasBase } from './canvasBase';
+import { groupHistory, restoreGroupEdit } from './canvasHistory';
 import { canvasSaves as standaloneSaves, createCanvasSaves } from './canvasSaves';
 import {
   isSessionSnapshotStale,
@@ -191,6 +192,7 @@ export function normalizeSettingsSection(section?: string): SettingsSection {
 
 export interface CanvasHistorySnapshot {
   groups?: CanvasDocument['groups'];
+  groupEdit?: { groups: NonNullable<CanvasDocument['groups']>; moved: Pick<CanvasNode, 'id' | 'position'>[] };
   fields?: Pick<CanvasDocument, 'name' | 'viewport' | 'consistencyLock'>;
   nodes: CanvasNode[];
   edges: CanvasEdge[];
@@ -1291,6 +1293,45 @@ function createAppStore(
     }
   });
 
+  function stepHistory(undo: boolean) {
+    const state = store.getState();
+    const current = state.getActiveCanvas();
+    if (!current) return;
+    const key = canvasKey(current.projectId, current.id);
+    const past = state.historyPast[key] ?? [];
+    const future = state.historyFuture[key] ?? [];
+    const snapshot = undo ? past.at(-1) : future[0];
+    if (!snapshot) return;
+
+    const target = restoreGroupEdit(current, snapshot);
+    const inverse = structuredClone(snapshot.groupEdit ? groupHistory(current, target) : {
+      fields: target.fields && recoveryFields(current),
+      nodes: current.nodes, edges: current.edges, groups: current.groups,
+    });
+    const nextPast = undo ? past.slice(0, -1) : [...past, inverse].slice(-50);
+    const nextFuture = undo ? [inverse, ...future].slice(0, 50) : future.slice(1);
+    const { nodes, edges, groups = [], fields } = structuredClone(target);
+    const restored = {
+      ...current,
+      ...(fields && recoveryFields(fields)),
+      nodes, edges, groups,
+      updatedAt: new Date().toISOString(),
+    };
+    store.setState({
+      ...canvasUpdate(state, key, restored),
+      historyPast: { ...state.historyPast, [key]: nextPast },
+      historyFuture: { ...state.historyFuture, [key]: nextFuture },
+      canUndo: nextPast.length > 0, canRedo: nextFuture.length > 0,
+      selectedEdgeIds: [],
+    });
+    void state.saveActiveCanvas();
+  }
+
+  function replaceRemoteCanvas(key: string, canvas: CanvasDocument) {
+    rememberCanvasBase(undefined, canvas);
+    store.setState(state => canvasUpdate(state, key, canvas));
+  }
+
   // A delayed event, job response or background GET must not roll the editor
   // back to a snapshot that predates a pending or just-acknowledged edit.
   function applyRemoteCanvas(projectId: string, canvasId: string, canvas: CanvasDocument) {
@@ -1299,8 +1340,7 @@ function createAppStore(
     if (hasUnsavedChanges(key)) return deferRefresh(projectId, canvasId, canvas.revision);
     const current = store.getState().canvases[key];
     if (current && canvas.updatedAt < current.updatedAt) return;
-    rememberCanvasBase(undefined, canvas);
-    store.setState(state => ({ canvases: { ...state.canvases, [key]: canvas } }));
+    replaceRemoteCanvas(key, canvas);
     const active = store.getState();
     if (active.activeProjectId === projectId && active.activeCanvasId === canvasId) {
       void active.refreshCanvasMediaHealth(projectId, canvasId, canvas);
@@ -1314,10 +1354,8 @@ function createAppStore(
     const original = store.getState().canvases[key];
     void api.getCanvas(projectId, canvasId).then(canvas => {
       if (store.getState().canvases[key] === original && !hasUnsavedChanges(key)) {
-        if (discard) {
-          rememberCanvasBase(undefined, canvas);
-          store.setState(state => ({ canvases: { ...state.canvases, [key]: canvas } }));
-        } else applyRemoteCanvas(projectId, canvasId, canvas);
+        if (discard) replaceRemoteCanvas(key, canvas);
+        else applyRemoteCanvas(projectId, canvasId, canvas);
       }
     }).catch(() => {});
   }
@@ -2388,124 +2426,27 @@ function createAppStore(
     const key = canvasKey(activeProjectId, activeCanvasId);
     const current = canvases[key];
     if (!current && !explicitSnapshot) return;
-    const snap: CanvasHistorySnapshot = explicitSnapshot
-      ? structuredClone(explicitSnapshot)
-      : structuredClone({
-          nodes: current!.nodes,
-          edges: current!.edges,
-          groups: current!.groups,
-        });
+    const snap = structuredClone(explicitSnapshot ?? {
+      nodes: current!.nodes, edges: current!.edges, groups: current!.groups,
+    });
     const nextPast = [...(historyPast[key] ?? []), snap].slice(-50);
     set((state) => ({
       historyPast: { ...state.historyPast, [key]: nextPast },
       historyFuture: { ...state.historyFuture, [key]: [] },
-      canUndo: nextPast.length > 0,
+      canUndo: true,
       canRedo: false,
     }));
   },
 
-  undo: () => {
-    const { activeProjectId, activeCanvasId, canvases, historyPast, historyFuture } = get();
-    if (!activeProjectId || !activeCanvasId) return;
-    const key = canvasKey(activeProjectId, activeCanvasId);
-    const current = canvases[key];
-    const past = historyPast[key] ?? [];
-    if (!current || past.length === 0) return;
-
-    const prev = past[past.length - 1];
-    const nextPast = past.slice(0, -1);
-    const currentSnap: CanvasHistorySnapshot = structuredClone({
-      fields: prev.fields && recoveryFields(current),
-      nodes: current.nodes,
-      edges: current.edges,
-      groups: current.groups,
-    });
-    const nextFuture = [currentSnap, ...(historyFuture[key] ?? [])].slice(0, 50);
-
-    const restoredNodes = structuredClone(prev.nodes);
-    const validIds = new Set(restoredNodes.map((n) => n.id));
-
-    set((state) => {
-      const nextSelected = state.selectedNodeIds.filter((id) => validIds.has(id));
-      const groupSelection = (state.groupSelection || nextSelected.length > 1) && includesWholeGroup(prev.groups, new Set(nextSelected));
-      return {
-        canvases: {
-          ...state.canvases,
-          [key]: {
-            ...current,
-            ...(prev.fields && recoveryFields(prev.fields)),
-            nodes: restoredNodes,
-            edges: structuredClone(prev.edges),
-            groups: structuredClone(prev.groups ?? []),
-            updatedAt: new Date().toISOString(),
-          },
-        },
-        historyPast: { ...state.historyPast, [key]: nextPast },
-        historyFuture: { ...state.historyFuture, [key]: nextFuture },
-        canUndo: nextPast.length > 0,
-        canRedo: nextFuture.length > 0,
-        selectedNodeIds: nextSelected,
-        groupSelection, selectedNodeId: groupSelection ? null : nextSelected[0] ?? null,
-        selectedEdgeIds: [],
-      };
-    });
-    void get().saveActiveCanvas();
-  },
-
-  redo: () => {
-    const { activeProjectId, activeCanvasId, canvases, historyPast, historyFuture } = get();
-    if (!activeProjectId || !activeCanvasId) return;
-    const key = canvasKey(activeProjectId, activeCanvasId);
-    const current = canvases[key];
-    const future = historyFuture[key] ?? [];
-    if (!current || future.length === 0) return;
-
-    const next = future[0];
-    const nextFuture = future.slice(1);
-    const currentSnap: CanvasHistorySnapshot = structuredClone({
-      fields: next.fields && recoveryFields(current),
-      nodes: current.nodes,
-      edges: current.edges,
-      groups: current.groups,
-    });
-    const nextPast = [...(historyPast[key] ?? []), currentSnap].slice(-50);
-
-    const restoredNodes = structuredClone(next.nodes);
-    const validIds = new Set(restoredNodes.map((n) => n.id));
-
-    set((state) => {
-      const nextSelected = state.selectedNodeIds.filter((id) => validIds.has(id));
-      const groupSelection = (state.groupSelection || nextSelected.length > 1) && includesWholeGroup(next.groups, new Set(nextSelected));
-      return {
-        canvases: {
-          ...state.canvases,
-          [key]: {
-            ...current,
-            ...(next.fields && recoveryFields(next.fields)),
-            nodes: restoredNodes,
-            edges: structuredClone(next.edges),
-            groups: structuredClone(next.groups ?? []),
-            updatedAt: new Date().toISOString(),
-          },
-        },
-        historyPast: { ...state.historyPast, [key]: nextPast },
-        historyFuture: { ...state.historyFuture, [key]: nextFuture },
-        canUndo: nextPast.length > 0,
-        canRedo: nextFuture.length > 0,
-        selectedNodeIds: nextSelected,
-        groupSelection, selectedNodeId: groupSelection ? null : nextSelected[0] ?? null,
-        selectedEdgeIds: [],
-      };
-    });
-    void get().saveActiveCanvas();
-  },
+  undo: () => stepHistory(true),
+  redo: () => stepHistory(false),
 
   editGroups: (groups, nodes, history = true) => {
     const current = get().getActiveCanvas();
     if (!current) return;
     const key = canvasKey(current.projectId, current.id);
     const next = { ...current, nodes: nodes ?? current.nodes, groups: normalizeGroups(groups, nodes ?? current.nodes), updatedAt: new Date().toISOString() };
-    if (history) get().pushHistorySnapshot();
+    if (history) get().pushHistorySnapshot(groupHistory(current, next));
     set(state => ({
       canvases: { ...state.canvases, [key]: next },
       selectedEdgeIds: [],
@@ -3197,26 +3138,8 @@ function createAppStore(
 
   setSelectedNodeIds: (ids, source) => {
     const state = get();
-    const active =
-      state.activeProjectId && state.activeCanvasId
-        ? state.canvases[canvasKey(state.activeProjectId, state.activeCanvasId)]
-        : undefined;
-    const validSet = active ? new Set(active.nodes.map((n) => n.id)) : null;
-    const filteredIds = validSet ? ids.filter((id) => validSet.has(id)) : ids;
-    const groupSelection = (source === 'group' || filteredIds.length > 1) &&
-      includesWholeGroup(active?.groups, new Set(filteredIds));
-    const nextPrimary = groupSelection ? null : filteredIds[0] ?? null;
-    if (
-      state.groupSelection === groupSelection && state.selectedNodeId === nextPrimary &&
-      filteredIds.length === state.selectedNodeIds.length &&
-      filteredIds.every((id, i) => id === state.selectedNodeIds[i])
-    ) {
-      return;
-    }
-    set({
-      groupSelection, selectedNodeIds: filteredIds,
-      selectedNodeId: nextPrimary,
-    });
+    const selection = nodeSelectionChange(state, state.getActiveCanvas(), ids, source === 'group');
+    if (selection) set(selection);
   },
 
   setSelectedEdgeIds: (ids) => {

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { computeCanvasRevision, ProjectStore } from '../server/projects/store.ts';
 import { parseProjectFile } from '../server/projects/schema.ts';
 import type { CanvasDocument, CanvasGroup } from '../shared/types.ts';
@@ -61,6 +63,195 @@ test('group members survive movement, saves, history, and a concurrent output', 
 
 const left = { ...group, id: 'left', nodeIds: ['0', '1'] };
 const right = { ...group, id: 'right', nodeIds: ['2', '3'] };
+
+test('mixed selections expose Run Selected and preserve its disabled reason', async t => {
+  const { server } = await loadCanvasStore(t);
+  const { MultiSelectBar } = await server.ssrLoadModule('/src/components/canvas/MultiSelectBar.tsx');
+  const multiBounds = selectionBounds(groupFrames([left], nodes, {}), nodes.slice(0, 3), {});
+  const render = (runDisabledReason?: string) => renderToStaticMarkup(createElement(MultiSelectBar, {
+    grouping: { multiBounds }, selectedCount: 3, runDisabledReason,
+  }));
+  const enabled = render();
+  assert.match(enabled, /Run Selected|批量运行/);
+  assert.doesNotMatch(enabled, /disabled=""/);
+  assert.match(render('Unavailable'), /<button(?=[^>]*disabled="")(?=[^>]*title="Unavailable")/);
+});
+
+test('remote group changes reconcile only the active selection and keep single card intent', async t => {
+  const { useAppStore: store } = await loadCanvasStore(t);
+  store.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': doc }, refreshCanvasMediaHealth: async () => {} });
+  const state = store.getState();
+  function receive(canvas: CanvasDocument) {
+    state.handleAppEvent({ type: 'canvas:updated', projectId: 'p', canvasId: canvas.id, payload: { canvas } });
+  }
+  state.setSelectedNodeIds(left.nodeIds);
+  receive({ ...doc, groups: [left] });
+  assert.equal(store.getState().groupSelection, true);
+  assert.equal(store.getState().selectedNodeId, null);
+  receive({ ...doc, id: 'background', nodes: [] });
+  assert.deepEqual(store.getState().selectedNodeIds, left.nodeIds);
+  assert.equal(store.getState().groupSelection, true);
+  receive({ ...doc, groups: [] });
+  assert.equal(store.getState().groupSelection, false);
+  assert.equal(store.getState().selectedNodeId, '0');
+  receive({ ...doc, groups: [left] });
+  receive({ ...doc, groups: [group] });
+  assert.equal(store.getState().groupSelection, false);
+  receive({ ...doc, nodes: nodes.slice(1), groups: [] });
+  assert.deepEqual(store.getState().selectedNodeIds, ['1']);
+  const single = { ...doc, groups: [{ ...left, nodeIds: ['1'] }] };
+  receive(single);
+  assert.equal(store.getState().selectedNodeId, '1');
+  state.setSelectedNodeIds(['1'], 'group');
+  receive(single);
+  assert.equal(store.getState().groupSelection, true);
+});
+
+test('draft recovery sanitizes groups in edits, bases and history before conflict replay', async t => {
+  const { server } = await loadCanvasStore(t);
+  const { decodeDraft, recoverDraft } = await server.ssrLoadModule('/src/store/canvasDrafts.ts');
+  const base = { ...doc, revision: 'one', groups: 5 };
+  const canvas = { ...base, groups: [null, left], name: 'Recovered' };
+  const draft = decodeDraft(['local', '/test', 'p', 'a', 'writer'], JSON.stringify({
+    canvas, base, past: [base], future: [canvas],
+  }));
+  const restored = recoverDraft(draft, { ...doc, revision: 'two', groups: [right] });
+  assert.equal(restored.canvas.name, 'Recovered');
+  assert.deepEqual(restored.canvas.groups, [left, right]);
+  const sameRevision = recoverDraft(draft, { ...doc, revision: 'one' });
+  assert.deepEqual(sameRevision.canvas.groups, [left]);
+  assert.deepEqual(sameRevision.base.groups, []);
+  assert.deepEqual(sameRevision.past[0].groups, []);
+  assert.deepEqual(sameRevision.future[0].groups, [left]);
+});
+
+test('creating and duplicating groups works without crypto.randomUUID', async t => {
+  const { useAppStore: store, server, api, canvasSaves } = await loadCanvasStore(t);
+  api.saveCanvas = async (_: string, canvas: CanvasDocument) => canvas;
+  store.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': doc } });
+  const { ReactFlowProvider } = await import('@xyflow/react');
+  const { useCanvasGroups } = await server.ssrLoadModule('/src/components/canvas/useCanvasGroups.ts');
+  let createGroup: () => void;
+  function Probe() {
+    createGroup = useCanvasGroups(doc, left.nodeIds, {}, 0, { w: 800, h: 600, zoom: 1 }).create;
+    return null;
+  }
+  renderToStaticMarkup(createElement(ReactFlowProvider, null, createElement(Probe)));
+  Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: undefined });
+  t.after(() => { Reflect.deleteProperty(crypto, 'randomUUID'); });
+  createGroup!();
+  const state = store.getState();
+  state.duplicateSelectedNodes();
+  const ids = state.getActiveCanvas().groups.map((g: CanvasGroup) => g.id);
+  assert.equal(new Set(ids).size, 2);
+  for (const id of ids) assert.match(id, /^group-.+/);
+  await canvasSaves.flushAll();
+});
+
+test('canvas writes reject invalid groups, preserve omitted groups and allow explicit clearing', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'opentv-group-patch-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new ProjectStore(root);
+  const { project, canvas } = await store.createProject({ name: 'Scene', initialNodes: nodes, initialGroups: [left] });
+  const patch = (groups?: unknown) => store.updateCanvas(project.id, canvas.id,
+    groups === undefined ? {} : { groups: groups as CanvasGroup[] });
+  assert.deepEqual((await patch()).groups, [left]);
+  for (const value of [false, 0, '', null, 5, [null], [{ id: 'broken' }]]) {
+    await assert.rejects(patch(value), /groups/);
+    const raw = await readFile(join(project.rootDir, project.canvases[0].file), 'utf8');
+    assert.deepEqual(JSON.parse(raw).groups, [left]);
+  }
+  assert.deepEqual((await patch([])).groups, []);
+  assert.deepEqual((await store.getCanvas(project.id, canvas.id)).groups, []);
+});
+
+test('group undo and redo preserve remote nodes, outputs, edges and independent group edits', async t => {
+  const { useAppStore: store, api, canvasSaves } = await loadCanvasStore(t);
+  let disk: CanvasDocument = { ...doc, groups: [left] };
+  api.saveCanvas = async (_: string, canvas: CanvasDocument) => (disk = structuredClone(canvas));
+  store.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': disk }, refreshCanvasMediaHealth: async () => {} });
+  const state = store.getState();
+  state.editGroups([{ ...left, name: 'Local' }]);
+  const moved = nodes.map(n => n.id === '0' ? { ...n, position: { x: 300, y: 900 } } : n);
+  state.editGroups(state.getActiveCanvas().groups, moved);
+  assert.ok(await canvasSaves.flushAll());
+  const remote = structuredClone(disk);
+  remote.updatedAt = '2099-01-01';
+  remote.nodes[0].data.outputText = 'Generated';
+  remote.nodes[1].position.x += 123;
+  remote.nodes.push({ ...nodes[2], id: 'new' });
+  remote.edges.push({ id: 'new-link', source: 'new', target: '0' });
+  const updated = { ...left, name: 'Local', color: '#abcdef' };
+  remote.groups = [updated, right];
+  state.handleAppEvent({ type: 'canvas:updated', projectId: 'p', canvasId: 'a', payload: { canvas: remote } });
+  const check = async (name: string, position: CanvasDocument['nodes'][number]['position']) => {
+    assert.ok(await canvasSaves.flushAll());
+    assert.deepEqual(disk.nodes, remote.nodes.map(n => n.id === '0' ? { ...n, position } : n));
+    assert.deepEqual(disk.edges, remote.edges);
+    assert.deepEqual(disk.groups, [{ ...updated, name }, right]);
+  };
+  state.undo();
+  await check('Local', nodes[0].position);
+  state.undo();
+  await check(left.name, nodes[0].position);
+  state.redo();
+  await check('Local', nodes[0].position);
+  state.redo();
+  await check('Local', moved[0].position);
+  const renamed = { ...remote, updatedAt: '2100-01-01', groups: [{ ...updated, name: 'Remote' }, right] };
+  state.handleAppEvent({ type: 'canvas:updated', projectId: 'p', canvasId: 'a', payload: { canvas: renamed } });
+  state.undo();
+  state.undo();
+  await check('Remote', nodes[0].position);
+});
+
+test('damaged draft groups cannot silently clear saved groups on recovery', async t => {
+  const { server } = await loadCanvasStore(t);
+  const { decodeDraft, recoverDraft } = await server.ssrLoadModule('/src/store/canvasDrafts.ts');
+  const original = { ...doc, revision: 'one', groups: [left] };
+  const remote = { ...original, revision: 'two', nodes: [...nodes, { ...nodes[0], id: 'new' }],
+    groups: [{ ...left, nodeIds: ['new'] }] };
+  const damaged = { canvas: { ...original, groups: [null] }, base: original, past: [], future: [] };
+  assert.deepEqual(recoverDraft(damaged, remote).canvas.groups, remote.groups);
+  for (const revision of ['one', 'two']) {
+    for (const base of [original, undefined]) {
+      for (const groups of [5, null, [null], [], [null, right]]) {
+        const canvas = { ...original, groups, name: 'Recovered' };
+        const draft = decodeDraft(['local', '/test', 'p', 'a', 'writer'], JSON.stringify({
+          canvas, base, past: [canvas], future: [canvas],
+        }));
+        const restored = recoverDraft(draft, { ...original, revision });
+        const expected = !Array.isArray(groups) || groups.length === 1 ? [left] : groups.length ? [right, left] : [];
+        assert.equal(restored.canvas.name, 'Recovered');
+        assert.deepEqual(restored.canvas.groups, expected);
+        if (revision === 'one') {
+          assert.deepEqual(restored.past[0].groups, expected);
+          assert.deepEqual(restored.future[0].groups, expected);
+        }
+      }
+    }
+  }
+});
+
+test('409 retry reconciles selection after a remote ungroup and node deletion', async t => {
+  const { useAppStore: store, api, canvasSaves, ApiError } = await loadCanvasStore(t);
+  const base = { ...doc, revision: 'one', groups: [left] };
+  const remote = { ...doc, revision: 'two', nodes: nodes.slice(1), edges: doc.edges.slice(1), groups: [] };
+  store.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': base } });
+  api.getCanvas = async () => remote;
+  api.saveCanvas = async (_: string, canvas: CanvasDocument) => {
+    if (canvas.revision === 'one') throw new ApiError('conflict', 409);
+    return canvas;
+  };
+  const state = store.getState();
+  state.setSelectedNodeIds(left.nodeIds);
+  state.setNodes(nodes.map(n => n.id === '2' ? { ...n, position: { x: 50, y: 30 } } : n));
+  assert.ok(await canvasSaves.flushAll());
+  assert.deepEqual(state.getActiveCanvas().groups, []);
+  assert.deepEqual(store.getState().selectedNodeIds, ['1']);
+  assert.equal(store.getState().selectedNodeId, '1');
+  assert.equal(store.getState().groupSelection, false);
+});
 
 test('409 retry keeps independent additions to the same group', async t => {
   const { useAppStore, api, canvasSaves, ApiError } = await loadCanvasStore(t);
