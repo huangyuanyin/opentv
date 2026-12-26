@@ -24,6 +24,7 @@ import type { GroupPlacement, Measurements } from '@shared/group-placement';
 import { pasteCanvas } from './pasteCanvas';
 import { canvasPersistence, matchesSavedCanvas } from './canvasPersistence';
 import { recoveryFields, type CanvasDraft, type DraftKey } from './canvasDrafts';
+import { watchCanvasCache, withoutCanvases } from './canvasCache';
 import { canvasUpdate, nodeSelectionChange, rememberCanvasBase } from './canvasBase';
 import { groupHistory, restoreGroupEdit } from './canvasHistory';
 import { canvasSaves as standaloneSaves, createCanvasSaves } from './canvasSaves';
@@ -1341,7 +1342,7 @@ function createAppStore(
     if (signal.aborted || deletingCanvases.has(key)) return;
     if (hasUnsavedChanges(key)) return deferRefresh(projectId, canvasId, canvas.revision);
     const current = store.getState().canvases[key];
-    if (current && canvas.updatedAt < current.updatedAt) return;
+    if (!current || canvas.updatedAt < current.updatedAt) return;
     replaceRemoteCanvas(key, canvas);
     const active = store.getState();
     if (active.activeProjectId === projectId && active.activeCanvasId === canvasId) {
@@ -1354,6 +1355,7 @@ function createAppStore(
     const key = canvasKey(projectId, canvasId);
     if (hasUnsavedChanges(key)) return deferRefresh(projectId, canvasId);
     const original = store.getState().canvases[key];
+    if (!original) return;
     void api.getCanvas(projectId, canvasId).then(canvas => {
       if (store.getState().canvases[key] === original && !hasUnsavedChanges(key)) {
         if (discard) replaceRemoteCanvas(key, canvas);
@@ -1431,6 +1433,7 @@ function createAppStore(
   let templatesRequest = 0;
   const takeSelectionSeqByNode = new Map<string, number>();
   const mediaHealthSeq = new Map<string, number>();
+  let nextHealthSeq = 0;
   const hasCanvasMediaRef = (doc?: CanvasDocument) =>
     Boolean(
       doc &&
@@ -1450,7 +1453,7 @@ function createAppStore(
     postCanvas: boolean,
   ): Promise<{ seq: number; health: MediaHealthMap | undefined }> {
     const key = canvasKey(projectId, canvasId);
-    const seq = (mediaHealthSeq.get(key) ?? 0) + 1;
+    const seq = ++nextHealthSeq;
     mediaHealthSeq.set(key, seq);
     if (signal.aborted || (doc && !hasCanvasMediaRef(doc))) return { seq, health: {} };
     try {
@@ -1993,7 +1996,7 @@ function createAppStore(
         project.activeCanvasId ?? canvases?.[0]?.id ?? project.canvases?.[0]?.id ?? 'canvas-1';
       let targetCanvasId = canvasId ?? fallbackCanvasId;
 
-      const canvasMap = { ...get().canvases };
+      const canvasMap: Record<string, CanvasDocument> = {};
       for (const c of canvases ?? []) canvasMap[canvasKey(projectId, c.id)] = c;
       if (activeCanvas) canvasMap[canvasKey(projectId, activeCanvas.id)] = activeCanvas;
 
@@ -2035,7 +2038,7 @@ function createAppStore(
           activeProjectId: projectId,
           activeCanvasId: targetCanvasId,
           viewMode: 'canvas',
-          canvases: canvasMap,
+          canvases: { ...state.canvases, ...canvasMap },
           canvasMediaHealth: { ...state.canvasMediaHealth, [key]: {} },
           selectedNodeId: null,
           groupSelection: false,
@@ -2361,24 +2364,12 @@ function createAppStore(
       const nextCid = project.activeCanvasId ?? project.canvases?.[0]?.id ?? null;
       const wasActive = get().activeProjectId === projectId && get().activeCanvasId === canvasId;
       set((state) => {
-        const nextMap = { ...state.canvases };
-        delete nextMap[key];
         const nextActiveSessions = { ...state.activeSessionId };
         delete nextActiveSessions[key];
-        const nextHistoryPast = { ...state.historyPast };
-        delete nextHistoryPast[key];
-        const nextHistoryFuture = { ...state.historyFuture };
-        delete nextHistoryFuture[key];
-        const nextMediaHealth = { ...state.canvasMediaHealth };
-        delete nextMediaHealth[key];
-        mediaHealthSeq.delete(key);
         return {
           projects: state.projects.map((p) => (p.id === projectId ? project : p)),
-          canvases: nextMap,
-          canvasMediaHealth: nextMediaHealth,
+          ...withoutCanvases(state, [key], mediaHealthSeq),
           activeSessionId: nextActiveSessions,
-          historyPast: nextHistoryPast,
-          historyFuture: nextHistoryFuture,
           activeCanvasId: wasActive ? nextCid : state.activeCanvasId,
         };
       });
@@ -4675,8 +4666,9 @@ function createAppStore(
     if (event.type === 'connected') {
       void state.loadAgentTasks();
       if (!state.activeProjectId) return;
-      void state.loadSessions(state.activeProjectId);
       const projectId = state.activeProjectId;
+      void state.loadSessions(projectId);
+      if (state.activeCanvasId) refreshRemoteCanvas(projectId, state.activeCanvasId);
       const previous = new Set(state.jobs.filter(job => job.projectId === projectId));
       void api.listJobs(projectId).then(jobs => {
         if (get().activeProjectId !== projectId) return;
@@ -4903,6 +4895,7 @@ function createAppStore(
   },
 }));
 
+  watchCanvasCache(store, mediaHealthSeq, signal);
   store.subscribe((state, previous) => {
     if (state.workflowErrors) {
       const { canvas } = state.workflowErrors;

@@ -1,5 +1,5 @@
 import { Dialog } from '@base-ui/react/dialog';
-import '../common/confirm-dialog.css';
+import { ConfirmDialogStyles } from '../common/ConfirmDialogStyles';
 import { Button } from 'open-design-ui/button';
 import { use, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
@@ -96,6 +96,7 @@ export function CanvasDraftRecovery() {
   return (
     <Dialog.Root open onOpenChange={open => { if (!open && !pending.current) dismiss(); }}>
       <Dialog.Portal container={use(PortalContainer)}>
+        <ConfirmDialogStyles />
         <Dialog.Backdrop className="otv-modal-backdrop otv-confirm-backdrop" />
         <Dialog.Viewport className="otv-confirm-viewport">
           <Dialog.Popup className="otv-modal otv-modal-sm otv-confirm-dialog" onKeyDown={e => e.stopPropagation()}>
