@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { computeCanvasRevision } from '../server/projects/canvas-revision.ts';
 import type { CanvasDocument, CanvasGroup } from '../shared/types.ts';
 import { droppedGroups } from '../shared/group-layout.ts';
 import { loadCanvasStore } from './helpers/canvas-store.ts';
@@ -92,7 +93,156 @@ test('a lost response with the intended membership on disk needs no prompt', asy
   assert.deepEqual(prompts, []);
 });
 
+for (const grouped of [false, true]) {
+  test('offline node edits retain all undo steps when groups are ' + (grouped ? 'rebuilt unchanged' : 'absent'), async t => {
+    const { useAppStore, api, canvasSaves } = await loadCanvasStore(t);
+    // An older document may serialize the same fields in a different order.
+    const base = grouped ? scene({ id: 'A', nodeIds: ['0'], name: 'A', color: '#112233' }) : scene();
+    if (!grouped) delete base.groups;
+    useAppStore.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': base } });
+    const state = useAppStore.getState();
+    let offline = true, reads = 0, prompts = 0;
+    api.getCanvas = async () => { reads++; return base; };
+    api.saveCanvas = async (_: string, doc: CanvasDocument) => {
+      if (offline) throw new TypeError('offline');
+      return { ...doc, revision: 'two' };
+    };
+    window.confirm = () => { prompts++; return false; };
+    const steps = grouped ? 3 : 5;
+    for (let y = 1; y <= steps; y++) {
+      const nodes = base.nodes.map(n => ({ ...n, position: { ...n.position, y } }));
+      // Removing an ungrouped node normalizes the groups into a fresh array.
+      if (grouped && y === steps) nodes.pop();
+      state.setNodes(nodes, true, true);
+      assert.equal(await canvasSaves.flushAll(), false);
+    }
+    const past = useAppStore.getState().historyPast['p:a'];
+    assert.equal(past.length, steps);
+    offline = false;
+    assert.ok(await canvasSaves.flushAll());
+    assert.equal(useAppStore.getState().historyPast['p:a'].length, steps);
+    assert.equal(reads, grouped ? 0 : 1); // The five-attempt limit still forces a read.
+    assert.equal(prompts, 0);
+    for (let y = steps - 1; y >= 0; y--) {
+      state.undo();
+      assert.equal(state.getActiveCanvas().nodes[0].position.y, y);
+    }
+    assert.deepEqual(state.getActiveCanvas().nodes, base.nodes);
+    assert.ok(await canvasSaves.flushAll());
+  });
+}
+
+test('a failed retry read retains the group edit without a blind write', async t => {
+  const { useAppStore, api, canvasSaves } = await loadCanvasStore(t);
+  const base = scene(group('A', '0'));
+  useAppStore.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': base } });
+  const events: string[] = [];
+  api.saveCanvas = async (_: string, doc: CanvasDocument) => {
+    events.push('write');
+    if (events.length === 1) throw new TypeError('response lost');
+    return doc;
+  };
+  api.getCanvas = async () => { events.push('read'); throw new TypeError('offline'); };
+  const state = useAppStore.getState();
+  const local = group('A', '0', '1');
+  state.editGroups([local]);
+  assert.equal(await canvasSaves.flushAll(), false);
+  assert.equal(await canvasSaves.flushAll(), false);
+  assert.deepEqual(events, ['write', 'read']);
+  assert.deepEqual(state.getActiveCanvas().groups, [local]);
+  api.getCanvas = async () => ({ ...scene(local), revision: 'two' });
+  assert.ok(await canvasSaves.flushAll());
+});
+
+test('a rename and independent remote color change merge without prompting', async t => {
+  const a = group('A', '0');
+  const remote = { ...a, color: '#abcdef' };
+  const { state, flush, writes, prompts } = await conflict(t, scene(a), scene(remote), false);
+  state.editGroups([{ ...a, name: 'Renamed' }]);
+  assert.ok(await flush());
+  assert.deepEqual(prompts, []);
+  assert.deepEqual(writes[0].groups, [{ ...remote, name: 'Renamed' }]);
+});
+
+test('competing remote and local renames ask before overwriting the saved name', async t => {
+  const a = group('A', '0');
+  const remote = scene({ ...a, name: 'Remote' });
+  const { state, flush, writes, prompts } = await conflict(t, scene(a), remote, false);
+  state.editGroups([{ ...a, name: 'Local' }]);
+  assert.ok(await flush());
+  assert.equal(prompts.length, 1);
+  assert.deepEqual(writes, []);
+  assert.deepEqual(state.getActiveCanvas().groups, remote.groups);
+});
+
 for (const accept of [false, true]) {
+  test('draft recovery asks before ungrouping a new remote member, accept=' + accept, async t => {
+    const { useAppStore, api, canvasSaves } = await loadCanvasStore(t);
+    const base = scene(group('A', '0'));
+    const current = { ...scene(group('A', '0', '1')), revision: 'two' };
+    useAppStore.setState({
+      activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': current },
+      accountStatus: { signedIn: false }, projects: [{ id: 'p', rootDir: '/films' }],
+    });
+    const state = useAppStore.getState();
+    const writes: CanvasDocument[] = [];
+    api.saveCanvas = async (_: string, doc: CanvasDocument) => { writes.push(doc); return doc; };
+    const draft = { base, canvas: scene(), past: [], future: [] };
+    let prompts = 0;
+    const restored = state.restoreCanvasDraft(['local', '/films', 'p', 'a', 'writer'], draft, current,
+      () => { prompts++; return accept; });
+    assert.ok(await canvasSaves.flushAll());
+    assert.equal(prompts, 1);
+    assert.equal(restored, accept);
+    assert.equal(writes.length, Number(accept));
+    if (accept) {
+      assert.deepEqual(writes[0].groups, []);
+      state.undo();
+      await canvasSaves.flushAll();
+    }
+    assert.deepEqual(state.getActiveCanvas().groups, current.groups);
+  });
+
+  for (const field of ['nodeIds', 'name', 'color', 'padding'] as const) {
+    test('lost group response followed by remote reversal of ' + field + ', accept=' + accept, async t => {
+      const { useAppStore, api, canvasSaves, ApiError } = await loadCanvasStore(t);
+      const original = group('A', '0');
+      const changes = { nodeIds: ['0', '1'], name: 'Renamed', color: '#abcdef', padding: { left: 1, top: 2, right: 3, bottom: 4 } };
+      const edit = { ...original, [field]: changes[field] };
+      const stamp = (doc: CanvasDocument) => ({ ...doc, revision: computeCanvasRevision(doc) });
+      const base = stamp(scene(original));
+      let disk = base;
+      const events: string[] = [];
+      useAppStore.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': base }, locale: 'en-US' });
+      window.confirm = message => { assert.match(String(message), /group/i); events.push('confirm'); return accept; };
+      api.getCanvas = async () => { events.push('read'); return disk; };
+      api.saveCanvas = async (_: string, doc: CanvasDocument) => {
+        events.push('write');
+        if (doc.revision !== disk.revision) throw new ApiError('conflict', 409);
+        disk = stamp(doc);
+        if (events.length === 1) throw new TypeError('response lost');
+        return disk;
+      };
+      const state = useAppStore.getState();
+      state.editGroups([edit]);
+      assert.equal(await canvasSaves.flushAll(), false);
+      assert.deepEqual(disk.groups, [edit]);
+      // Membership returns to exactly the original revision. Other reversals
+      // include a separate edit so that the revision conflict path runs too.
+      disk = stamp({ ...disk, name: field === 'nodeIds' ? base.name : 'Remote', groups: [original] });
+      assert.equal(disk.revision === base.revision, field === 'nodeIds');
+      assert.ok(await canvasSaves.flushAll());
+      assert.deepEqual(events, ['write', 'read', 'confirm', ...(accept ? ['write'] : [])]);
+      assert.deepEqual(disk.groups, [accept ? edit : original]);
+      assert.equal(disk.name, field === 'nodeIds' ? base.name : 'Remote');
+      if (!accept) {
+        state.undo();
+        assert.deepEqual(state.getActiveCanvas().groups, [edit]);
+        await canvasSaves.flushAll();
+      }
+    });
+  }
+
   test('explicit ungroup asks before removing a new remote member, accept=' + accept, async t => {
     const base = scene(group('A', '0'));
     const remote = scene(group('A', '0', '1'));

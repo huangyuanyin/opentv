@@ -81,8 +81,14 @@ export function CanvasDraftRecovery() {
         return;
       }
       if (discard) await discardOrphan(key);
-      else if (current && !await claimDraft(key, latest => restore(key, latest, current))) {
-        pushToast(copy.blocked, 'error');
+      else if (current) {
+        let cancelled = false;
+        const claimed = await claimDraft(key, latest => restore(key, latest, current, () => {
+          cancelled = !window.confirm(copy.restoreGroupConflict);
+          return !cancelled;
+        }));
+        if (cancelled) return;
+        if (!claimed) pushToast(copy.blocked, 'error');
       }
       dismiss();
     } catch {

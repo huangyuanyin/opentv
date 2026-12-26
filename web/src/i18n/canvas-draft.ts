@@ -1,4 +1,5 @@
 export const enCanvasDraft = {
+  restoreGroupConflict: 'Restoring this draft can overwrite saved group changes or remove newly added members from a group. Restore anyway? Cancel keeps the saved canvas and the draft.',
   groupConflict: 'Your group changes conflict with the saved canvas. Select OK to apply your edits or Cancel to keep the entire saved canvas. After Cancel, use Undo to recover your local version.',
   checking: 'Canvas is read-only while we check which account and workspace to save drafts to.',
   discardFailed: 'Could not discard the draft. Close other windows using it and try again.',
@@ -18,6 +19,7 @@ export const enCanvasDraft = {
 };
 
 export const zhCanvasDraft = {
+  restoreGroupConflict: '恢复草稿可能覆盖已保存的分组修改，或将新加入的成员移出分组。仍要恢复吗？取消会保留已保存的画布和草稿。',
   groupConflict: '你的分组编辑与已保存的画布有冲突。选择“确定”应用你的编辑，选择“取消”保留已保存的整张画布。取消后可以用撤销找回本地版本。',
   checking: '正在确认草稿所属的账号和工作区，画布暂时只读。',
   discardFailed: '未能丢弃草稿。请关闭正在使用这份草稿的其他窗口后重试。',

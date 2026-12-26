@@ -5,19 +5,10 @@ import {
 export { draftScope, draftMatches, decodeDraft, type CanvasDraft, type DraftKey } from '../../../shared/canvas-drafts.ts';
 import { localPreferences, type Preferences } from './preferences';
 import { normalizeGroups } from '../../../shared/canvas-groups.ts';
-import { reconcileCanvas } from './reconcileCanvas';
+import { reconcileWithConflicts } from './reconcileCanvas';
+import { sameJson } from './sameJson';
 import type { CanvasDocument } from '@shared/types';
 import type { CanvasHistorySnapshot } from './useAppStore';
-
-// Both documents came from JSON. Object member order can change on save,
-// but array order (including the stacking order of nodes) is significant.
-function sameJson(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every(key =>
-    Object.hasOwn(b, key) && sameJson(Reflect.get(a, key), Reflect.get(b, key)));
-}
 
 // A PUT can commit before its ACK reaches the renderer. Only the server's
 // write metadata may differ. In particular, revision alone omits viewport.
@@ -92,9 +83,9 @@ export function recoverDraft(raw: CanvasDraft, current: CanvasDocument) {
   }
   // A background job may have added outputs since the crash. Avoid replaying
   // old undo entries across revisions. One Undo returns to the disk snapshot.
-  const canvas = draft.base ? reconcileCanvas(draft.canvas, current, draft.base) :
-    { ...draft.canvas, revision: current.revision };
-  return { canvas, past: recoveryHistory(current), future: [] };
+  const result = draft.base ? reconcileWithConflicts(draft.canvas, current, draft.base) :
+    { canvas: { ...draft.canvas, revision: current.revision } };
+  return { ...result, past: recoveryHistory(current), future: [] };
 }
 
 // Only an explicit empty array means "ungroup all". Wait for the disk snapshot

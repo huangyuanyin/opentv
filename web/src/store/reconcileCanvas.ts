@@ -1,6 +1,7 @@
 import { normalizeGroups } from '../../../shared/canvas-groups.ts';
 import { groupOwners } from './canvasHistory';
 import type { canvasUpdate } from './canvasBase';
+import type { UnconfirmedWrite } from './writeCanvas';
 import type { StoreApi } from 'zustand';
 import type { AppState } from './useAppStore';
 import type { CanvasDocument, CanvasGroup } from '@shared/types';
@@ -97,6 +98,14 @@ function mergeGroups(base: CanvasDocument, local: CanvasDocument, remote: Canvas
     }
     const previous = sent.map(map => map.get(id)).filter((g): g is CanvasGroup => !!g);
     const ancestor = original ?? previous.at(-1);
+    // A lost response may hide a rename (or style edit) that another editor
+    // has since reverted. Compare each field independently of membership.
+    if (edit && saved && ancestor) {
+      for (const field of ['name', 'color', 'padding'] as const) {
+        if (equal(edit[field], saved[field]) || equal(edit[field], ancestor[field])) continue;
+        if (!equal(saved[field], ancestor[field]) || previous.some(g => equal(g[field], edit[field]))) conflict = true;
+      }
+    }
     const frame = edit && saved && ancestor ? mergeFields(ancestor, edit, saved, previous) : saved ?? edit!;
     const members = edit && equal(original?.nodeIds, saved?.nodeIds) ? edit.nodeIds :
       [...new Set([...(saved?.nodeIds ?? []), ...(edit?.nodeIds ?? [])])];
@@ -106,10 +115,10 @@ function mergeGroups(base: CanvasDocument, local: CanvasDocument, remote: Canvas
 }
 
 export function reconcileCanvas(local: CanvasDocument, remote: CanvasDocument, base: CanvasDocument | undefined, ...prior: CanvasDocument[]) {
-  return reconcile(local, remote, base, prior).canvas;
+  return reconcileWithConflicts(local, remote, base, prior).canvas;
 }
 
-function reconcile(local: CanvasDocument, remote: CanvasDocument, base: CanvasDocument | undefined, prior: CanvasDocument[]) {
+export function reconcileWithConflicts(local: CanvasDocument, remote: CanvasDocument, base: CanvasDocument | undefined, prior: CanvasDocument[] = []) {
   if (!base) throw new Error('Missing original canvas for revision conflict');
   const nodes = mergeItems(base.nodes, local.nodes, remote.nodes, prior.map(doc => doc.nodes), (before, edit, latest, sent) => ({
     ...mergeFields(before, edit, latest, sent),
@@ -137,7 +146,7 @@ interface RebaseContext {
   key: string;
   queued: Map<string, CanvasDocument>;
   originals: WeakMap<CanvasDocument, CanvasDocument>;
-  unacknowledged: Map<string, CanvasDocument[]>;
+  unacknowledged: Map<string, UnconfirmedWrite[]>;
   rebase: (current: CanvasDocument, next: CanvasDocument) => void;
 }
 
@@ -175,21 +184,23 @@ export async function rebaseConflict(
   const current = context.queued.get(key);
   // A newer queued write owns any edits made while reading the conflict.
   if (current !== sent) throw new Error('Canvas changed during conflict resolution');
-  if (latest.revision === current.revision) {
+  const attempts = unacknowledged.get(key)?.filter(edit => edit.canvas.revision === current.revision) ?? [];
+  // Reversing a committed edit can restore the original content revision.
+  if (latest.revision === current.revision && !attempts.some(edit => edit.groupsChanged)) {
     unacknowledged.delete(key);
     return current;
   }
   // A lost response may be followed by independent job output. Use the
   // attempted write only where its individual effects are visible on disk.
-  const prior = unacknowledged.get(key)?.filter(doc => doc.revision === current.revision) ?? [];
+  const prior = attempts.map(edit => edit.canvas);
   // Even an exact match could be another writer making the same edit.
   // Ask only when assuming a lost response changes the actual merge.
   const { name, viewport, consistencyLock, nodes, edges } = latest;
   const committed = prior.find(doc => doc.name === name && equal(doc.viewport, viewport) &&
     equal(doc.consistencyLock, consistencyLock) && equal(doc.nodes, nodes) && equal(doc.edges, edges) && equal(doc.groups ?? [], latest.groups ?? []));
   const base = originals.get(current);
-  const independent = reconcile(current, latest, base, []);
-  const retry = prior.length ? reconcile(current, latest, committed ?? base, committed ? [] : prior) : independent;
+  const independent = reconcileWithConflicts(current, latest, base);
+  const retry = prior.length ? reconcileWithConflicts(current, latest, committed ?? base, committed ? [] : prior) : independent;
   const ambiguous = retry.groupConflict || !equal(retry.canvas, independent.canvas);
   // Cancel keeps the disk version without another PUT, with local work available via Undo.
   const useDisk = ambiguous && !confirmAmbiguousSave(get().locale, retry.groupConflict);
