@@ -1,4 +1,5 @@
 import { normalizeGroups } from '../../../shared/canvas-groups.ts';
+import { groupOwners } from './canvasHistory';
 import type { canvasUpdate } from './canvasBase';
 import type { StoreApi } from 'zustand';
 import type { AppState } from './useAppStore';
@@ -45,37 +46,70 @@ function mergeItems<T extends { id: string }>(
   return result;
 }
 
-function mergeGroup(base: CanvasGroup, local: CanvasGroup, remote: CanvasGroup, prior: CanvasGroup[]) {
-  const merged = mergeFields(base, local, remote, prior);
-  if (!prior.length && (equal(base.nodeIds, local.nodeIds) || equal(base.nodeIds, remote.nodeIds))) return merged;
-
-  // Replay membership changes per node, including edits undone after a lost ACK.
-  const previous = [base, ...prior].map(group => new Set(group.nodeIds));
-  const selected = new Set(local.nodeIds);
-  const members = new Set(remote.nodeIds);
-  for (const id of members) {
-    if (!selected.has(id) && previous.some(ids => ids.has(id))) members.delete(id);
-  }
-  for (const id of selected) {
-    if (previous.some(ids => !ids.has(id))) members.add(id);
-  }
-  return { ...merged, nodeIds: [...members] };
+function groupMap(doc: CanvasDocument) {
+  return new Map(doc.groups?.map(group => [group.id, group]));
 }
 
-function mergeGroups(base: CanvasGroup[], local: CanvasGroup[], remote: CanvasGroup[], prior: CanvasGroup[][]) {
-  const edits = new Map(local.map(group => [group.id, group]));
-  const grouped = new Set(local.flatMap(group => group.nodeIds));
-  // Regrouping drops empty frames locally. Merge their membership first so
-  // remote additions survive, then let normalizeGroups remove empty frames.
-  for (const group of base) {
-    if (!edits.has(group.id) && group.nodeIds.every(id => grouped.has(id))) {
-      edits.set(group.id, { ...group, nodeIds: [] });
-    }
+// An empty frame isn't stored. Ungroup leaves every original member in
+// place and unassigned. A deleted, dragged or reassigned member does not.
+function ungroupedFrames(base: CanvasDocument, local: CanvasDocument, edits: Map<string, CanvasGroup>, owners: Map<string, string>) {
+  const missing = base.groups?.filter(group => !edits.has(group.id));
+  if (!missing?.length) return;
+  const positions = new Map(base.nodes.map(n => [n.id, n.position]));
+  const stationary = new Set<string>();
+  for (const { id, position } of local.nodes) {
+    const start = positions.get(id);
+    if (!owners.has(id) && start?.x === position.x && start.y === position.y) stationary.add(id);
   }
-  return mergeItems(base, [...edits.values()], remote, prior, mergeGroup);
+  return new Set(missing.filter(g => g.nodeIds.every(id => stationary.has(id))).map(g => g.id));
+}
+
+function mergeGroups(base: CanvasDocument, local: CanvasDocument, remote: CanvasDocument, prior: CanvasDocument[], ids: Set<string>) {
+  const before = groupOwners(base.groups);
+  const edited = groupOwners(local.groups);
+  const latest = groupOwners(remote.groups);
+  const attempted = prior.map(doc => groupOwners(doc.groups));
+  const owners = new Map(latest);
+  let conflict = false;
+  // Resolve a node once, even if either side dropped its old frame. Otherwise
+  // normalizing two competing claims makes array order decide the winner.
+  for (const id of ids) {
+    const original = before.get(id), target = edited.get(id), saved = latest.get(id);
+    if (target === saved) continue;
+    if (target !== original) {
+      // A previous PUT may have succeeded and then been reversed on disk.
+      if (saved !== original || attempted.some(map => map.get(id) === target)) conflict = true;
+    } else if (!attempted.some(map => map.get(id) === saved)) continue;
+    if (target === undefined) owners.delete(id);
+    else owners.set(id, target);
+  }
+
+  const originals = groupMap(base), edits = groupMap(local), disk = groupMap(remote);
+  const sent = prior.map(groupMap);
+  const ungrouped = ungroupedFrames(base, local, edits, edited);
+  const frames: CanvasGroup[] = [];
+  for (const id of new Set([...edits.keys(), ...disk.keys()])) {
+    const original = originals.get(id), edit = edits.get(id), saved = disk.get(id);
+    if (ungrouped?.has(id)) {
+      // Removing the frame would also discard a new member. Ask before writing.
+      if (saved?.nodeIds.some(node => owners.get(node) === id && ids.has(node))) conflict = true;
+      continue;
+    }
+    const previous = sent.map(map => map.get(id)).filter((g): g is CanvasGroup => !!g);
+    const ancestor = original ?? previous.at(-1);
+    const frame = edit && saved && ancestor ? mergeFields(ancestor, edit, saved, previous) : saved ?? edit!;
+    const members = edit && equal(original?.nodeIds, saved?.nodeIds) ? edit.nodeIds :
+      [...new Set([...(saved?.nodeIds ?? []), ...(edit?.nodeIds ?? [])])];
+    frames.push({ ...frame, nodeIds: members.filter(node => owners.get(node) === id) });
+  }
+  return { frames, conflict };
 }
 
 export function reconcileCanvas(local: CanvasDocument, remote: CanvasDocument, base: CanvasDocument | undefined, ...prior: CanvasDocument[]) {
+  return reconcile(local, remote, base, prior).canvas;
+}
+
+function reconcile(local: CanvasDocument, remote: CanvasDocument, base: CanvasDocument | undefined, prior: CanvasDocument[]) {
   if (!base) throw new Error('Missing original canvas for revision conflict');
   const nodes = mergeItems(base.nodes, local.nodes, remote.nodes, prior.map(doc => doc.nodes), (before, edit, latest, sent) => ({
     ...mergeFields(before, edit, latest, sent),
@@ -87,13 +121,13 @@ export function reconcileCanvas(local: CanvasDocument, remote: CanvasDocument, b
   function fields({ name, viewport, consistencyLock }: CanvasDocument) {
     return { name, viewport, consistencyLock };
   }
-  return {
+  const groups = (base.groups || local.groups || remote.groups) && mergeGroups(base, local, remote, prior, ids);
+  const canvas = {
     ...remote, nodes, edges,
-    ...((base.groups || local.groups || remote.groups) && {
-      groups: normalizeGroups(mergeGroups(base.groups ?? [], local.groups ?? [], remote.groups ?? [], prior.map(doc => doc.groups ?? [])), nodes),
-    }),
+    ...(groups && { groups: normalizeGroups(groups.frames, nodes) }),
     ...mergeFields(fields(base), fields(local), fields(remote), prior.map(fields)),
   };
+  return { canvas, groupConflict: groups?.conflict };
 }
 
 interface RebaseContext {
@@ -133,7 +167,7 @@ export function rebasePending(context: RebaseContext, saved: CanvasDocument, sen
 }
 
 export async function rebaseConflict(
-  context: RebaseContext, sent: CanvasDocument, confirmAmbiguousSave: (locale: AppState['locale']) => boolean,
+  context: RebaseContext, sent: CanvasDocument, confirmAmbiguousSave: (locale: AppState['locale'], groupConflict?: boolean) => boolean,
   read: (projectId: string, id: string, signal: AbortSignal) => Promise<CanvasDocument>,
 ) {
   const { get, set, key, unacknowledged, rebase, originals } = context;
@@ -154,22 +188,13 @@ export async function rebaseConflict(
   const committed = prior.find(doc => doc.name === name && equal(doc.viewport, viewport) &&
     equal(doc.consistencyLock, consistencyLock) && equal(doc.nodes, nodes) && equal(doc.edges, edges) && equal(doc.groups ?? [], latest.groups ?? []));
   const base = originals.get(current);
-  const independent = reconcileCanvas(current, latest, base);
-  let merged: CanvasDocument = independent;
-  let keepHistory = false;
-  let useDisk = false;
-  if (prior.length) {
-    const retry = committed ? reconcileCanvas(current, latest, committed) : reconcileCanvas(current, latest, base, ...prior);
-    if (equal(retry, independent) || confirmAmbiguousSave(get().locale)) {
-      merged = retry;
-      keepHistory = Boolean(committed);
-    } else {
-      // The user chose disk. Do not send another PUT, even for fields
-      // changed on both sides. Keep the complete local snapshot for Undo.
-      useDisk = true;
-      merged = latest;
-    }
-  }
+  const independent = reconcile(current, latest, base, []);
+  const retry = prior.length ? reconcile(current, latest, committed ?? base, committed ? [] : prior) : independent;
+  const ambiguous = retry.groupConflict || !equal(retry.canvas, independent.canvas);
+  // Cancel keeps the disk version without another PUT, with local work available via Undo.
+  const useDisk = ambiguous && !confirmAmbiguousSave(get().locale, retry.groupConflict);
+  const merged = useDisk ? latest : retry.canvas;
+  const keepHistory = !useDisk && Boolean(committed);
   const visible = visibleAfterRebase(context, current, merged, latest);
   originals.set(merged, latest);
   const previous = useDisk ? current : latest;

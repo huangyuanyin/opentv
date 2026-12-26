@@ -130,6 +130,9 @@ import { TextNode } from './nodes/TextNode';
 import { VideoNode } from './nodes/VideoNode';
 import { LazyStyle } from '../common/LazyStyle';
 import canvasEnhancementsCss from './canvas-enhancements.css?inline';
+import groupCss from './groups.css?inline';
+import mediaRecoveryCss from './nodes/recoverable-media.css?inline';
+import scriptNodeCss from './nodes/ScriptNode.css?inline';
 import dockSemanticsCss from './dock-semantics.css?inline';
 
 const NODE_TYPES: NodeTypes = {
@@ -1987,6 +1990,9 @@ const CanvasInner: React.FC = () => {
       <RunReviewDialog />
       <LazyStyle id="react-flow" css={reactFlowCss} />
       <LazyStyle id="dock-semantics" css={dockSemanticsCss} />
+      <LazyStyle id="canvas-groups" css={groupCss} />
+      <LazyStyle id="media-recovery" css={mediaRecoveryCss} />
+      <LazyStyle id="script-node" css={scriptNodeCss} />
       <LazyStyle id="canvas-enhancements" css={canvasEnhancementsCss} />
       <div
         ref={stageRef}

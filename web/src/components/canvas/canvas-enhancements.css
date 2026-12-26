@@ -1,9 +1,9 @@
-@import './groups.css';
 /* Scoped styles for OpenTV Canvas Enhancements:
  * Semantic ports & edges, QuickConnectMenu, MultiSelectBar, CanvasContextMenu,
  * Stale node indicators, and MiniMap theme integration.
  * Uses strictly --otv-* and --od-* tokens (zero literal colors, zero backdrop-filter).
  */
+
 /* ==================== Semantic Port Channel Colors ==================== */
 .otv-port-dot {
   display: inline-block;

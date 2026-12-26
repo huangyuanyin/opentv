@@ -1,6 +1,6 @@
+import { copyFile, mkdir, mkdtemp, rename, rm, writeFile, lstat, readdir, readFile, stat } from '../projects/project-files.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { extractActionEvidence } from './action-evidence.ts';
@@ -439,9 +439,9 @@ function newRunId() {
   return `run-${randomUUID()}`;
 }
 
-function defaultLegacyRoot(root: string) {
-  const defaultRoot = path.resolve(process.env.OPENTV_PROJECTS_DIR ?? path.join(os.homedir(), 'OpenTVProjects'));
-  if (root !== defaultRoot || process.env.NODE_ENV === 'test' || process.env.NODE_TEST_CONTEXT) return;
+function defaultLegacyRoot(store: ProjectStore) {
+  if (store.hosted || store.projectsSource === 'explicit' || process.env.NODE_ENV === 'test' || process.env.NODE_TEST_CONTEXT) return;
+  const root = store.projectsRoot;
   if ([os.tmpdir(), '/tmp', '/private/tmp'].some(tmp => root === tmp || root.startsWith(tmp + path.sep))) return;
   return LEGACY_ADAPT_ROOT;
 }
@@ -510,7 +510,7 @@ export class AdaptService {
     this.providers = providers;
     this.remake = remake;
     this.tracker = options.tracker;
-    this.legacyRoot = options.legacyRoot ?? defaultLegacyRoot(store.projectsRoot);
+    this.legacyRoot = options.legacyRoot ?? defaultLegacyRoot(store);
     this.generate = options.generate ?? callLinkLlmJson.bind(null, providers);
     this.download = options.download ?? downloadVideo;
     this.review = options.review ?? (options.generate || !providers.generateAdaptationText ? undefined :

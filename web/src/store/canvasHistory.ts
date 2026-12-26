@@ -11,7 +11,7 @@ export function groupHistory(before: CanvasDocument, after: CanvasHistorySnapsho
   return { nodes, edges, groups: groups ?? [], groupEdit: { groups: after.groups ?? [], moved } };
 }
 
-function groupOwners(groups: CanvasDocument['groups']) {
+export function groupOwners(groups: CanvasDocument['groups']) {
   const owners = new Map<string, string>();
   for (const group of groups ?? []) {
     for (const id of group.nodeIds) owners.set(id, group.id);

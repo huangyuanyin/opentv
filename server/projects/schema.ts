@@ -1,3 +1,4 @@
+import { hasValidProjectMetadata } from '../../shared/project-list.ts';
 import { BRAND } from '../../shared/brand.ts';
 import { normalizeGroups } from '../../shared/canvas-groups.ts';
 import { readFile } from 'node:fs/promises';
@@ -64,7 +65,11 @@ export function parseProjectFile<K extends keyof ProjectFiles>(
 }
 
 export async function readProjectFile<K extends keyof ProjectFiles>(kind: K, file: string) {
-  return parseProjectFile(kind, await readFile(file, 'utf8'));
+  const data = parseProjectFile(kind, await readFile(file, 'utf8'));
+  if (kind === 'project' && !hasValidProjectMetadata(data)) {
+    throw new ProjectSchemaError('Invalid project metadata.');
+  }
+  return data;
 }
 
 export function assetIndexDocument(index: Record<string, AssetItem>) {
