@@ -57,6 +57,39 @@ npx -y -p sculta-3d@0.4.7 sculta eval --scene --strict --unit m --view iso --siz
   examples/sets/subway-platform.sculta
 ```
 
+### Ward C · C 区病房
+
+[![Hospital corridor with open window bays, a supply trolley and double doors / 医院走廊、开放式窗洞、治疗车和双开门](hospital-corridor.png)](hospital-corridor.glb?raw=1)
+
+nateEc built this [hospital corridor](hospital-corridor.sculta) with Sculta 0.4.7. The source, GLB and preview are available under [Apache 2.0](../../LICENSE).
+
+nateEc 用 Sculta 0.4.7 制作了这条[医院走廊](hospital-corridor.sculta)。源码、GLB 模型和预览图均采用 [Apache 2.0 许可](../../LICENSE)。
+
+**Push past the trolley / 从治疗车旁推近**
+
+Pass the source as `code` to `opentv_build_3d_sculta` with `unit: "m"` and `views: "iso"`. On a fresh canvas, use `glbAsset.relativePath` from the result as `glbRelativePath` in `opentv_stage_update`. Place one 1.7 m figure at the double doors. The floor slab raises the walking surface 10 cm above the Stage 3D grid.
+
+将源码全文作为 `code` 传给 `opentv_build_3d_sculta`，设置 `unit: "m"` 和 `views: "iso"`。在新画布上调用 `opentv_stage_update`，将返回的 `glbAsset.relativePath` 填入 `glbRelativePath`。在双开门前放一个身高 1.7 米的人物。走廊地板比 3D 片场的网格高 10 厘米。
+
+| Stage 3D (Y up) / 片场坐标（Y 轴朝上） | [x, y, z] (m) |
+| --- | --- |
+| Visitor / 访客 | `[-5.4, 0.10, 0.2]` |
+| Shared target / 共同目标点 | `[-5.4, 1.38, 0.2]` |
+| A · Entrance / 入口 | `[8.2, 1.38, 0.2]` |
+| B · By the doors / 门前 | `[-3.1, 1.38, 0.2]` |
+
+Set both cameras to 16:9 with a 38° field of view. Start just outside the open end at A. Move straight to B, keeping the visitor centred. Watch the trolley leave the left edge as the shot tightens from a full figure to the knees up.
+
+两个机位都用 16:9 画幅和 38° 视场角。从走廊入口外的 A 机位沿直线推到 B 机位，让访客始终居中。注意治疗车从画面左侧出框的时机。起初能看见访客的全身，最后只拍到膝盖以上。
+
+Rebuild from the repository root / 在仓库根目录重新生成模型和预览
+
+```sh
+npx -y -p sculta-3d@0.4.7 sculta eval --scene --strict --unit m --view iso --size 768 \
+  --out examples/sets/hospital-corridor.glb --render examples/sets/hospital-corridor.png \
+  examples/sets/hospital-corridor.sculta
+```
+
 <a id="sound"></a>
 
 ## Night Shift · 夜班

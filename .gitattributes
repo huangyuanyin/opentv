@@ -32,6 +32,7 @@ examples/comic-drama-cyber-changan/final.mp4 -filter binary
 examples/last-ferry/cassette.glb -filter binary
 examples/sets/cyber-street-lamp.glb -filter binary
 examples/sets/hero-prop-pedestal.glb -filter binary
+examples/sets/hospital-corridor.glb -filter binary
 examples/sets/interior-stage-room.glb -filter binary
 examples/sets/scifi-airlock-door.glb -filter binary
 examples/sets/subway-platform.glb -filter binary

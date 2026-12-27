@@ -52,6 +52,7 @@ interface NodeFrameProps {
   layoutSignature?: string;
   eyebrowRight?: string;
   onPreview?: () => void;
+  onExpand?: () => void;
   retryPreview?: () => void;
   children: React.ReactNode;
 }
@@ -67,6 +68,7 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
   layoutSignature,
   eyebrowRight,
   onPreview,
+  onExpand,
   retryPreview,
   children,
 }) => {
@@ -303,7 +305,7 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
     if (handleDownRef.current?.side === side) return;
     const zoneEl = side === 'left' ? leftZoneRef.current : rightZoneRef.current;
     const handleEl = side === 'left' ? leftHandleRef.current : rightHandleRef.current;
-    const related = relatedTarget as Node | null;
+    const related = relatedTarget instanceof Node ? relatedTarget : null;
     if (related && (zoneEl?.contains(related) || handleEl?.contains(related))) {
       return;
     }
@@ -429,6 +431,7 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
           queued={isQueued}
           runDisabledReason={runDisabledReason}
           onPreview={previewKey && readyPreview !== previewKey ? undefined : onPreview}
+          onExpand={previewKey && readyPreview !== previewKey ? undefined : onExpand}
         />
       )}
 

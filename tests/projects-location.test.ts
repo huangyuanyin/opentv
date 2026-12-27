@@ -21,6 +21,7 @@ import { identifyLibrary, withLibraryMaintenance } from '../server/projects/libr
 import { exportProjectZip } from '../server/projects/archive.ts';
 import { ProjectStore } from '../server/projects/store.ts';
 import { rawProcessEnv } from '../server/providers/store.ts';
+import { childCompileCache } from './fixtures/compile-cache.ts';
 import { directorySafe, pruneCache } from '../server/storage-maintenance.ts';
 import { cleanupServerHome, createServer } from './fixtures/server.ts';
 import { VALID_PNG_BUFFER } from './fixtures/media.ts';
@@ -28,6 +29,7 @@ import { VALID_PNG_BUFFER } from './fixtures/media.ts';
 async function fixture(t: TestContext) {
   const home = await realpath(await mkdtemp(path.join(os.tmpdir(), 'projects location ')));
   const beforeRemove = cleanupServerHome(t, home, 3);
+  t.mock.method(os, 'homedir', () => home);
   const profile = path.join(home, '.opentv');
   await mkdir(profile);
   const env = { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
@@ -69,7 +71,6 @@ test('missing preference keeps the legacy default and ignores runtime and layout
 test('an injected home isolates preferences and resolves the default to an absolute path', async t => {
   const { home, profile, file, active, config } = await fixture(t);
   await writeFile(file, JSON.stringify(config));
-  t.mock.method(os, 'homedir', () => home);
   const homeDir = path.relative(process.cwd(), path.join(home, 'injected'));
   const location = resolveProjectsLocation({}, { homeDir });
   assert.ok(location.ok);
@@ -409,9 +410,14 @@ test('headless open verifies a standalone PORT even without runtime.json', async
   assert.equal(new URL((await open(old)).studioUrl).origin, url);
 });
 
+function cliEnvironment(env: NodeJS.ProcessEnv) {
+  const runtime = rawProcessEnv();
+  return { ...env, SystemRoot: runtime.SystemRoot, ...childCompileCache(runtime) };
+}
+
 function local(env: NodeJS.ProcessEnv, ...args: string[]) {
   return spawnSync(process.execPath, ['--experimental-strip-types', 'cli/index.ts', 'project', ...args, '--local'],
-    { env: { ...env, SystemRoot: rawProcessEnv().SystemRoot }, timeout: 30_000, encoding: 'utf8' });
+    { env: cliEnvironment(env), timeout: 30_000, encoding: 'utf8' });
 }
 
 for (const override of ['env', 'argument', 'alias']) {
@@ -576,7 +582,7 @@ test('CLI keeps HTTP transport for hosted servers without projectsDir', async t 
 function cliChild(cwd: string, env: NodeJS.ProcessEnv, ...args: string[]) {
   return new Promise<{ exit: number; code?: string; message?: string; data?: { projects: { name: string }[] } }>((resolve, reject) => {
     execFile(process.execPath, ['--experimental-strip-types', path.resolve('cli/index.ts'), ...args], {
-      cwd, env: { ...env, SystemRoot: rawProcessEnv().SystemRoot }, timeout: 30_000,
+      cwd, env: cliEnvironment(env), timeout: 30_000,
     }, (error, stdout, stderr) => {
       try {
         const result = JSON.parse(stdout);
@@ -868,4 +874,84 @@ test('unuse cannot rediscover a binding on another volume after a successful hea
   assert.equal(JSON.parse(result.stdout).error.code, 'library_replaced');
   assert.equal(await readFile(file, 'utf8'), 'replacement');
   assert.equal(await readFile(path.join(old, '.opentv.json'), 'utf8'), 'original');
+});
+
+test('OPENTV_LIBRARY_LOCKS_DIR isolates library locks out of the home directory in test mode', async t => {
+  const { home } = await fixture(t);
+  const projectsDir = path.join(home, 'isolated-projects');
+  const emptyEnvDir = path.join(home, 'empty-env-projects');
+  const lockDir = path.join(home, 'isolated-locks');
+  const homeLockDir = path.join(home, '.opentv-library-locks');
+  const systemRoot = rawProcessEnv().SystemRoot;
+  const runProbe = (extraEnv: Record<string, string>, script: string, ...args: string[]) => spawnSync(
+    process.execPath,
+    ['--experimental-strip-types', '--input-type=module', '-e', script, ...args],
+    {
+      env: {
+        HOME: home,
+        USERPROFILE: home,
+        ...(systemRoot ? { SystemRoot: systemRoot } : {}),
+        OPENTV_TELEMETRY: '0',
+        OPENTV_PRISM_ENV: 'off',
+        ...extraEnv,
+      },
+      encoding: 'utf8',
+    },
+  );
+
+  const isolated = runProbe({ OPENTV_TEST_MODE: '1', OPENTV_LIBRARY_LOCKS_DIR: lockDir }, `
+    import assert from 'node:assert/strict';
+    import { ProjectStore } from './server/projects/store.ts';
+    import { identifyLibrary, LibraryWriter, withLibraryMaintenance } from './server/projects/library-lock.ts';
+    import { requireProjectsLocation } from './server/projects/location.ts';
+    const [dir, emptyDir] = process.argv.slice(1);
+    const store = new ProjectStore(dir, {}, process.env);
+    await store.library.run(() => store.createProject({ name: 'Isolated' }));
+    const emptyEnvStore = new ProjectStore(emptyDir, {}, {});
+    await emptyEnvStore.library.run(() => emptyEnvStore.createProject({ name: 'Empty Env' }));
+    const writer = new LibraryWriter(requireProjectsLocation({}, { projectsRoot: emptyDir }));
+    await withLibraryMaintenance([identifyLibrary(emptyDir)], {}, async () => {
+      assert.throws(() => writer.enter(), { code: 'library_busy' });
+    });
+  `, projectsDir, emptyEnvDir);
+  assert.equal(isolated.status, 0, isolated.stdout + isolated.stderr);
+  const lockFiles = await readdir(lockDir);
+  assert.equal(lockFiles.filter(name => name.endsWith('.gate')).length, 2);
+  assert.equal(lockFiles.filter(name => name.endsWith('.writers')).length, 2);
+  assert.equal(existsSync(homeLockDir), false);
+
+  const explicitOptOutDir = path.join(home, 'opt-out-projects');
+  const explicitOptOut = runProbe({ OPENTV_TEST_MODE: '1', OPENTV_LIBRARY_LOCKS_DIR: path.join(home, 'opt-out-locks') }, `
+    import { ProjectStore } from './server/projects/store.ts';
+    const dir = process.argv[1];
+    const optOut = new ProjectStore(dir, {}, { OPENTV_TEST_MODE: '0' });
+    await optOut.library.run(() => optOut.createProject({ name: 'Opt Out' }));
+    const cleared = new ProjectStore(dir, {}, { OPENTV_LIBRARY_LOCKS_DIR: '' });
+    await cleared.library.run(() => cleared.createProject({ name: 'Cleared' }));
+  `, explicitOptOutDir);
+  assert.equal(explicitOptOut.status, 0, explicitOptOut.stdout + explicitOptOut.stderr);
+  assert.equal(existsSync(path.join(home, 'opt-out-locks')), false);
+  assert.ok((await readdir(homeLockDir)).some(name => name.endsWith('.writers')));
+
+  await rm(homeLockDir, { recursive: true, force: true });
+  const reportScratch = path.join(home, 'offline-scratch');
+  const reportLockDir = path.join(reportScratch, 'library-locks');
+  const reportIsolated = runProbe({ OPENTV_TEST_MODE: '1', OPENTV_BROWSER_REPORT: path.join(reportScratch, 'node.json') }, `
+    import { ProjectStore } from './server/projects/store.ts';
+    const store = new ProjectStore(process.argv[1], {}, {});
+    await store.library.run(() => store.createProject({ name: 'Offline Runner Scratch' }));
+  `, path.join(home, 'report-isolated-projects'));
+  assert.equal(reportIsolated.status, 0, reportIsolated.stdout + reportIsolated.stderr);
+  assert.ok((await readdir(reportLockDir)).some(name => name.endsWith('.writers')));
+  assert.equal(existsSync(homeLockDir), false);
+
+  const nonTestLockDir = path.join(home, 'ignored-locks');
+  const nonTest = runProbe({ OPENTV_LIBRARY_LOCKS_DIR: nonTestLockDir }, `
+    import { ProjectStore } from './server/projects/store.ts';
+    const store = new ProjectStore(process.argv[1], {}, process.env);
+    await store.library.run(() => store.createProject({ name: 'Non Test' }));
+  `, projectsDir);
+  assert.equal(nonTest.status, 0, nonTest.stdout + nonTest.stderr);
+  assert.equal(existsSync(nonTestLockDir), false);
+  assert.ok((await readdir(homeLockDir)).some(name => name.endsWith('.writers')));
 });

@@ -1,7 +1,7 @@
 import type { CanvasGraph } from './canvas-groups.ts';
 import type { ModelPricing } from './model-pricing.ts';
 import type { AssetRef } from './asset-types.ts';
-import type { EditorSubtitleItem, SubtitleStyleKind } from './editor-subtitle.ts';
+import type { EditorSubtitleItem, ShotCaption, SubtitleStyleKind } from './editor-subtitle.ts';
 export type { EditorSubtitleItem, SubtitleStyleKind } from './editor-subtitle.ts';
 import type { TelemetryPreferences } from './telemetry-consent.ts';
 import type {
@@ -154,11 +154,11 @@ export interface NodeTake {
   /** Only file-derived dimensions and durations are present on these outputs.
    * Older video outputs may instead contain the requested duration. */
   outputMetadataSource?: 'file';
-  upscaleNeedsReview?: true;
+  upscaleNeedsReview?: true; /** An expanded picture kept as the model returned it. */ originalMissing?: true;
   outputAssets?: AssetRef[];
 }
 
-export interface ScriptShot {
+export interface ScriptShot extends ShotCaption {
   handoff?: 'continue' | 'reverse' | 'reset';
   sceneId?: string;
   lines?: import('./scene-dialogue.ts').SceneLine[];
@@ -171,7 +171,6 @@ export interface ScriptShot {
   characters?: string[];
   visualPrompt: string;
   motionPrompt?: string;
-  dialogue?: string;
   sfxPrompt?: string;
   durationSec: number;
   imageNodeId?: string;
@@ -403,7 +402,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
   };
   adaptFrameReview?: { key: string; frameId: string; status: 'clear' | 'hold' | 'unavailable'; correction?: string };
   inputAssets?: AssetRef[];
-  imageMask?: import('./image-mask.ts').ImageMask;
+  imageMask?: import('./image-mask.ts').ImageMask; imageExpand?: import('./image-expand.ts').ImageExpand;
   outputAssets?: AssetRef[];
   outputText?: string;
   lastJobId?: string;

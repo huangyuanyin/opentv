@@ -91,6 +91,7 @@ import type { RunConfirmation } from '../shared/run-review.ts';
 import { type ExpectedVideoSpecs, parseWorkflowScope } from '../shared/workflow-scope.ts';
 import { validFirstTurn, type CreateSessionInput, type UpdateAgentSessionPatch } from '../shared/agent-session-utils.ts';
 import { AgentRuntime, readSwitchedAgentModel, type SendAgentMessageInput } from './agents/runtime.ts';
+import { isRequestAbort, readAgentInput, readStopRequest } from './agents/turn-request.ts';
 import { closeEventStreamOnAbort, emitEvent, eventBus } from './events.ts';
 import { managedSessionRecovery, syncStartupIntegrations, waitForStartupMcpReady } from './mcp/startup.ts';
 import { checkHttpMcpEndpoint, checkStdioMcpTransport, type StdioMcpTransportConfig } from './mcp/doctor.ts';
@@ -131,7 +132,6 @@ import type { ConsumedMediaRef, MediaInputKind } from '../shared/node-validation
 import { hostedApiPrefix, standaloneApiPrefix } from '../shared/api-prefix.ts';
 import { assetResponse, serializeAssets } from './asset-response.ts';
 import { isSafeRelativeAssetPath } from '../shared/asset-urls.ts';
-import { storedAsset } from './projects/asset-paths.ts';
 import { computeUsageAnalytics } from './projects/analytics.ts';
 import { exportProjectZip, importProjectZip, MAX_ARCHIVE_BYTES, streamProjectZip } from './projects/archive.ts';
 import { extractProjectEntities } from './projects/entities.ts';
@@ -159,6 +159,7 @@ import { isModelAvailable } from '../shared/model-capabilities.ts';
 import { currentTextTarget } from './agents/text-target.ts';
 import { VideoRecoveryAccessError } from './providers/errors.ts';
 import { cancelPendingLogin, getCachedAccountUserId } from './providers/opendesign.ts';
+import type { SkillImportInput } from '../shared/skill-authoring.ts';
 import { SkillStore, SkillStoreError, type SkillStoreOptions } from './skills/store.ts';
 import {
   ALLOWED_SKILL_TEXT_EXTENSIONS,
@@ -266,34 +267,6 @@ function resolveRequestOrigin(req: Request, fallbackUrl: string): string {
     return `${proto}://${host}`;
   }
   return fallbackUrl;
-}
-
-// The new asynchronous composer, queued follow-ups and the blocking API
-// share one contract. The client cannot supply a transport URL or signal.
-function readAgentInput(raw: unknown, projectId: string): SendAgentMessageInput | undefined {
-  const body = raw as SendAgentMessageInput;
-  if (!body || typeof body.content !== 'string'
-    || (body.singleReference !== undefined && (typeof body.singleReference !== 'string' || body.singleReference.length > 8000))
-    || (body.mode !== undefined && !['auto', 'canvas-only', 'plan'].includes(body.mode))
-    || (body.permissionMode !== undefined && !['auto', 'on-request'].includes(body.permissionMode))
-    || (body.followUpMode !== undefined && !['queue', 'steer'].includes(body.followUpMode))
-    || (body.canvasId !== undefined && (typeof body.canvasId !== 'string' || !body.canvasId.trim()))
-    || (body.expectedRevision !== undefined && typeof body.expectedRevision !== 'string')
-    || (body.attachments !== undefined && !Array.isArray(body.attachments))
-    || (body.mentions !== undefined && !Array.isArray(body.mentions))
-    || (body.skillIds !== undefined && (!Array.isArray(body.skillIds)
-      || body.skillIds.length > 16
-      || body.skillIds.some(id => typeof id !== 'string' || !id.trim())))
-    || (body.selectedNodeIds !== undefined && (!Array.isArray(body.selectedNodeIds)
-      || body.selectedNodeIds.some(id => typeof id !== 'string' || !id.trim())))) return;
-  const { content, agentId, modelId, reasoning, mode, permissionMode, followUpMode, mentions, skillIds,
-    selectedNodeIds, expectedRevision, explicitSettings, choiceCardResponse, canvasId, requestId } = body;
-  return {
-    content, locale: parseUiLocale(body.locale), singleReference: body.singleReference, agentId, modelId, reasoning, mode, permissionMode, followUpMode, mentions,
-    ...(skillIds?.length ? { skillIds: skillIds.map(id => id.trim()) } : {}),
-    selectedNodeIds, expectedRevision, explicitSettings, choiceCardResponse, canvasId, requestId,
-    attachments: body.attachments?.map(asset => storedAsset(asset, projectId)),
-  };
 }
 
 function dimensionsForAspectRatio(aspectRatio: AspectRatio | undefined): {
@@ -2811,20 +2784,30 @@ export async function createServer(
     const sessionId = c.req.param('sid');
     const body = readAgentInput(await c.req.json(), c.req.param('id'));
     if (!body) return c.json({ error: 'Invalid agent request.' }, 400);
-    const result = await agentRuntime.startTurn(projectId, sessionId, {
-      ...body, fundingPreview: { scope: c.req.header('X-OpenTV-Account-Scope'), signal: c.req.raw.signal },
-      ...turnTelemetry(c.req.raw),
-    });
-    return c.json(result);
+    try {
+      const result = await agentRuntime.startTurn(projectId, sessionId, {
+        ...body, fundingPreview: { scope: c.req.header('X-OpenTV-Account-Scope'), signal: c.req.raw.signal },
+        ...turnTelemetry(c.req.raw),
+      });
+      return c.json(result);
+    } catch (error) {
+      if (isRequestAbort(c.req.raw.signal, error)) return c.body(null, 204);
+      throw error;
+    }
   });
 
   api.post('/projects/:id/agent/sessions/:sid/stop', async (c) => {
-    const session = await agentRuntime.stopSession(
-      c.req.param('id'),
-      c.req.param('sid'),
-    );
+    const projectId = c.req.param('id');
+    const sessionId = c.req.param('sid');
+    const parsed = await readStopRequest(() => c.req.text());
+    if (!parsed.ok) return c.json({ error: 'Invalid stop request.' }, 400);
+    if (parsed.requestId) {
+      const session = await agentRuntime.stopSession(projectId, sessionId, parsed.requestId);
+      return c.json({ session, stopped: Boolean(session) });
+    }
+    const session = await agentRuntime.stopSession(projectId, sessionId);
     if (!session) return c.json({ error: 'Session not found' }, 404);
-    return c.json({ session });
+    return c.json({ session, stopped: true });
   });
 
   api.post('/projects/:id/agent/sessions/:sid/undo-deletion', async (c) => {
@@ -3087,25 +3070,9 @@ export async function createServer(
   });
 
   api.post('/skills/import', async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as {
-      sourceDir?: string;
-      id?: string;
-      category?: SkillCategory;
-      mediaType?: SkillMediaType;
-      executionBoundary?: SkillExecutionBoundary;
-      force?: boolean;
-    };
-    if (!body.sourceDir || typeof body.sourceDir !== 'string') {
-      return c.json({ error: 'sourceDir is required' }, 400);
-    }
-    const skill = await skillStore.importCustomSkill({
-      sourceDir: body.sourceDir,
-      id: body.id,
-      category: body.category,
-      mediaType: body.mediaType,
-      executionBoundary: body.executionBoundary,
-      force: body.force,
-    });
+    const body = await c.req.json<SkillImportInput>().catch(() => null);
+    if (!body) return c.json({ error: 'JSON object body is required' }, 400);
+    const skill = await skillStore.importCustomSkill(body);
     return c.json({ skill }, 201);
   });
 

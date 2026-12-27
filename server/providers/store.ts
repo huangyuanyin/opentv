@@ -1,7 +1,7 @@
 import { videoUpscaleProtocol } from '../../shared/video-upscale.ts';
 import { runwayModel, runwayVideoModel, runwayProviderId, runwayUrl, usesRunway } from '../../shared/runway.ts';
 import type { ProviderGatewayLike } from '../workflows/executor.ts';
-import { assertVideoReferenceCount, validateVideoRequest, type VideoGenerationRequest } from './video-request.ts';
+import { assertVideoReferenceCount, preflightVideoReferenceCount, shouldCheckVideoReferences, validateVideoRequest, type VideoGenerationRequest } from './video-request.ts';
 export type { VideoGenerationRequest } from './video-request.ts';
 import type { NodeModelValidationContext, WorkflowVideoInput } from '../workflows/execution-provider.ts';
 import { isSpeechRequest } from './compatible-speech.ts';
@@ -120,6 +120,7 @@ import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../s
 import type { VideoOrderUpdate } from './media-recovery.ts';
 import { preflightSyncVideo, confirmedSyncRequest, assertLipsyncAudioSupport, canResolveCompatibleVideo, checkCompatibleLimits, checkProviderSupport, endpointChanged, isConfigured, localFallback, pinnedCompatibleVideo, sanitizeProviderForClient, withDefaultKey } from './provider-support.ts';
 import { localH3Model, routedH3Model } from './local-video-models.ts';
+import { saveLocalVideo } from './local-video-save.ts';
 import { unavailableLocalImage } from './local-image.ts';
 import { localFailure } from './local-diagnostics.ts';
 import { generateLocalAgentText } from './local-agent-text.ts';
@@ -3067,13 +3068,14 @@ export class ProviderService {
     if (provider.kind === 'imagineart') return generateImagineArtVideo(provider, model, req, image, saveOutputIfRequested, this.compatibleVideoTasks);
 
     if (provider.kind === 'local-video') {
+      let cleanup: (() => Promise<void>) | undefined;
       const res = await generateLocalVideo({
+        deferCleanup: req.saveToPath ? release => { cleanup = release; } : undefined,
         beforeDispatch: req.beforeDispatch,
         baseUrl: provider.baseUrl || DEFAULT_LOCAL_H3_URL,
         apiKey: provider.apiKey,
         notes: provider.notes,
-        model: model.id,
-        prompt: req.prompt,
+        model: model.id, mode: videoMode, prompt: req.prompt,
         negativePrompt: typeof req.extraParams?.negative_prompt === 'string' ? req.extraParams.negative_prompt : undefined,
         image,
         lastImage: req.lastImage,
@@ -3084,14 +3086,9 @@ export class ProviderService {
         signal: req.signal,
         onProgress: req.onProgress,
       });
-      const outputs = await saveOutputIfRequested(res.outputs, req.saveToPath);
-      return {
-        modelId: model.id,
-        providerId: provider.id,
-        predictionId: res.predictionId,
-        estimatedCostUsd: 0,
-        outputs,
-      };
+      return saveLocalVideo({
+        ...res, modelId: model.id, providerId: provider.id, estimatedCostUsd: 0,
+      }, req.saveToPath, cleanup);
     }
 
     throw new Error(`Provider "${provider.id}" does not support video generation.`);
@@ -3427,11 +3424,12 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
         const checkVideoSpecs = modeLower !== 'upscale' && (data.durationSec !== undefined || data.resolution);
         const inputs = context.videoInputs;
         const mixed = context.referenceReview || hasReferenceMedia(inputs?.references);
-        const multipleRefs = context.mode === 'reference-to-video' && inputs && inputs.referenceImages.length > 1;
-        if (type === 'video' && (multipleRefs || mixed || (rawModel && checkVideoSpecs) || (checkCompatible &&
+        const checkRefs = context.mode === 'reference-to-video' && inputs &&
+          shouldCheckVideoReferences(providers, rawModel, data.providerId, inputs.referenceImages.length);
+        if (type === 'video' && (checkRefs || mixed || (rawModel && checkVideoSpecs) || (checkCompatible &&
             (rawModel || data.providerId || inputs?.image || inputs?.lastImage || inputs?.referenceImages.length || inputs?.video)))) {
           const { model, provider } = await resolveBinding().catch(error => videoBindingError(error, data, compatibleProviders));
-          if (multipleRefs) assertVideoReferenceCount(provider, context.mode, inputs.referenceImages.length);
+          if (checkRefs) await preflightVideoReferenceCount(provider, inputs.referenceImages.length);
           if (mixed || referenceProtocol(model.compatible?.protocol)) {
             const { preflightReferences } = await import('./reference-inputs.ts');
             await preflightReferences(model, provider, data, context, workflowPreflight, signal);

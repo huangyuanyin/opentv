@@ -313,6 +313,8 @@ export class CanvasRevisionConflictError extends Error {
 export interface CanvasWriteOptions {
   expectedRevision?: string;
   preserveLipsyncConflicts?: boolean;
+  /** Runs synchronously after canvas replacement, before updating project metadata. */
+  onCanvasCommit?: () => void;
 }
 
 // Hash the same relative references on read, save and optimistic revision checks.
@@ -411,7 +413,7 @@ export class ProjectStore {
     this.imageBatches = this.mediaBatches;
     this.settingsLocale = options.settingsLocale;
     this.hosted = options.hosted ?? false;
-    this.library = new LibraryWriter(requireProjectsLocation(env, { projectsRoot }), env.OPENTV_PROJECTS_REVISION);
+    this.library = new LibraryWriter(requireProjectsLocation(env, { projectsRoot }), env.OPENTV_PROJECTS_REVISION, env);
   }
 
   private readonly files = projectFiles(() => this.library.assertCurrent());
@@ -1093,7 +1095,7 @@ export class ProjectStore {
 
     this.notifyWrite(project.id);
     if (patch.nodes) await this.archiveRemovedTakes(project, existing.nodes, updated.nodes);
-    await this.files.writeJsonAtomic(absPath, updated);
+    await this.files.writeJsonAtomic(absPath, updated, options?.onCanvasCommit);
     await this.files.writeJsonAtomic(path.join(project.rootDir, 'project.json'), {
       ...project,
       canvases: nextCanvases,
