@@ -278,8 +278,9 @@ export function formatAudioClock(sec?: number): string {
 export function formatVideoDuration(sec?: number, isZh = true): string {
   if (typeof sec !== 'number' || !Number.isFinite(sec) || sec <= 0) return '';
   if (sec >= 60) {
-    const mins = Math.floor(sec / 60);
-    const secs = Math.round(sec % 60);
+    const total = Math.round(sec);
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
     return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
   }
   const rounded = Math.round(sec * 10) / 10;

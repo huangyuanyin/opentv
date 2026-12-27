@@ -251,4 +251,10 @@ describe('storyboardItems media browser helpers', () => {
     assert.equal(formatVideoDuration(4, false), '4s');
     assert.equal(formatVideoDuration(75, true), '1:15');
   });
+
+  it('carries rounded video seconds into the next minute', () => {
+    assert.equal(formatVideoDuration(119.4), '1:59');
+    assert.equal(formatVideoDuration(119.6), '2:00');
+    assert.equal(formatVideoDuration(179.99, false), '3:00');
+  });
 });
