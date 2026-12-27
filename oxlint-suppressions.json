@@ -3310,7 +3310,7 @@
   },
   "web/src/components/modals/ExportModal.tsx": {
     "od/no-cjk-literal": {
-      "count": 63
+      "count": 53
     },
     "od/no-raw-storage": {
       "count": 2

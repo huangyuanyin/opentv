@@ -1,4 +1,5 @@
 import { getNodeDimensions } from './canvas-graph.ts';
+import { normalizeSheet, placeSheet, tileSize } from './storyboard-sheet.ts';
 import type { CanvasGroup, CanvasNode } from './types.ts';
 
 export type Measurements = Record<string, { width?: number; height?: number }>;
@@ -23,6 +24,12 @@ export function groupFrames(groups: CanvasGroup[], nodes: CanvasNode[], measured
       bottom = Math.max(bottom, n.position.y + height);
     }
     const pad = group.padding ?? defaultPadding;
+    if (group.storyboardSheet && Number.isFinite(left)) {
+      const sheet = group.storyboardSheet;
+      const cell = tileSize(sheet);
+      return [{ group, x: left - 12, y: top - 12,
+        width: sheet.columns * cell.width + 24, height: sheet.rows * cell.height + 24 }];
+    }
     return Number.isFinite(left) ? [{
       group, x: left - pad.left, y: top - pad.top,
       width: right - left + pad.left + pad.right, height: bottom - top + pad.top + pad.bottom,
@@ -39,7 +46,7 @@ export function preserveFrames(
   previous: ReturnType<typeof groupFrames>, groups: CanvasGroup[], nodes: CanvasNode[],
   measured: Measurements, translated?: Set<string>,
 ) {
-  const fixed = groups.filter(g => g.padding && !translated?.has(g.id));
+  const fixed = groups.filter(g => g.padding && !g.storyboardSheet && !translated?.has(g.id));
   if (!fixed.length) return groups;
   const old = new Map(previous.map(f => [f.group.id, f]));
   const updates = new Map<string, CanvasGroup>();
@@ -156,6 +163,13 @@ export function placeMemberCopy(
   source: CanvasNode, copy: CanvasNode, measured: Measurements,
 ) {
   const groups = current.groups ?? [];
+  const updated = { ...owner, nodeIds: [...owner.nodeIds, copy.id] };
+  if (owner.storyboardSheet) {
+    updated.storyboardSheet = normalizeSheet(owner.storyboardSheet, updated.nodeIds.length);
+    const origin = current.nodes.find(n => n.id === owner.nodeIds[0])!.position;
+    copy.position = placeSheet([copy], updated, origin)[0].position;
+    return groups.map(g => g.id === owner.id ? updated : g);
+  }
   const frames = groupFrames(groups, current.nodes, measured);
   const frame = frames.find(f => f.group.id === owner.id)!;
   const members = new Set(owner.nodeIds);
@@ -197,7 +211,6 @@ export function placeMemberCopy(
       consider(x, range.end);
     } else consider(x, y);
   }
-  const updated = { ...owner, nodeIds: [...owner.nodeIds, copy.id] };
   const [resized] = preserveFrames([frame], [updated], [...cards, copy], { ...measured, [copy.id]: { width, height } });
   return groups.map(g => g.id === owner.id ? resized : g);
 }

@@ -19,7 +19,7 @@ import type { Preferences } from './preferences';
 import { createUiPreferencesSync } from './uiPreferencesSync';
 import { createStore, useStore, type StoreApi } from 'zustand';
 import { hasConnectionContent, markConnectionChanges, reconnectScriptShots } from './canvasRegeneration';
-import { completeGroups, includesWholeGroup, normalizeGroups } from '@shared/canvas-groups';
+import { afterNodeRemoval, completeGroups, includesWholeGroup, normalizeGroupLayout } from '@shared/canvas-groups';
 import type { GroupPlacement, Measurements } from '@shared/group-placement';
 import { canvasPersistence, matchesSavedCanvas } from './canvasPersistence';
 import { recoveryFields, type CanvasDraft, type DraftKey } from './canvasDrafts';
@@ -2441,12 +2441,10 @@ function createAppStore(
     const current = get().getActiveCanvas();
     if (!current) return;
     const key = canvasKey(current.projectId, current.id);
-    const next = { ...current, nodes: nodes ?? current.nodes, groups: normalizeGroups(groups, nodes ?? current.nodes), updatedAt: new Date().toISOString() };
+    const layout = normalizeGroupLayout(groups, nodes ?? current.nodes, history ? { before: current } : undefined);
+    const next = { ...current, ...layout, updatedAt: new Date().toISOString() };
     if (history) get().pushHistorySnapshot(groupHistory(current, next));
-    set(state => ({
-      canvases: { ...state.canvases, [key]: next },
-      selectedEdgeIds: [],
-    }));
+    set(state => ({ canvases: { ...state.canvases, [key]: next }, selectedEdgeIds: [] }));
     void get().saveActiveCanvas();
   },
 
@@ -2463,7 +2461,7 @@ function createAppStore(
       return {
         canvases: {
           ...state.canvases,
-          [key]: { ...current, nodes, ...(current.groups && nodes.length < current.nodes.length && { groups: normalizeGroups(current.groups, nodes) }), updatedAt: new Date().toISOString() },
+          [key]: { ...current, ...afterNodeRemoval(current, nodes), updatedAt: new Date().toISOString() },
         },
         selectedNodeIds: nextSelected,
         selectedNodeId: state.groupSelection ? null : nextSelected[0] ?? null,
@@ -2771,12 +2769,12 @@ function createAppStore(
     const validEdgeIds = new Set(survivingEdges.map((e) => e.id));
     set((state) => {
       const nextSelectedNodes = state.selectedNodeIds.filter((id) => !removeNodeSet.has(id));
-      const groups = current.groups && normalizeGroups(current.groups, nextNodes);
-      const groupSelection = state.groupSelection && includesWholeGroup(groups, new Set(nextSelectedNodes));
+      const layout = afterNodeRemoval(current, nextNodes);
+      const groupSelection = state.groupSelection && includesWholeGroup(layout.groups ?? current.groups, new Set(nextSelectedNodes));
       return {
         canvases: {
           ...state.canvases,
-          [key]: { ...current, nodes: nextNodes, ...(groups && { groups }), edges: survivingEdges, updatedAt: nowIso },
+          [key]: { ...current, ...layout, edges: survivingEdges, updatedAt: nowIso },
         },
         selectedNodeId: groupSelection ? null : nextSelectedNodes[0] ?? null,
         groupSelection,

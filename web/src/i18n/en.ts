@@ -13,7 +13,9 @@ import { enExportTask } from './export-task.ts';
 import { enStageActors, enStageRecording } from './stage3d.ts';
 import { openskydiveEn, voiceCompanionEn, voiceLauncherEn } from './openskydive.ts';
 import { BRAND } from '../../../shared/brand.ts';
+import { enSheet } from './storyboard-sheet.ts';
 export const en = {
+  sheet: enSheet,
   canvasGroup: {
     selection: (count: number) => `${count} nodes selected`, duplicate: 'Duplicate', runSelected: 'Run Selected',
     search: 'Search groups, nodes, prompts or models…',

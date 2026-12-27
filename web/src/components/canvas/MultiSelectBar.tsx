@@ -1,4 +1,5 @@
 import type { useCanvasGroups } from './useCanvasGroups';
+import { GroupButton, StoryboardBar } from './StoryboardBar';
 import Grid from 'open-design-ui/icons/grid-fill';
 import Horizontal from 'open-design-ui/icons/layout-column-line';
 import Vertical from 'open-design-ui/icons/layout-row-line';
@@ -45,10 +46,11 @@ export const MultiSelectBar: React.FC<MultiSelectBarProps> = ({
   onDeleteSelected,
   onClearSelection,
 }) => {
-  const { canvasGroup } = useI18n();
+  const { canvasGroup, sheet } = useI18n();
   const portal = React.use(PortalContainer);
   const group = grouping?.selected;
   if (group && grouping) {
+    if (group.storyboardSheet) return <StoryboardBar key={group.id} grouping={grouping} style={style} />;
     const preset = group.color.toLowerCase();
     const choices = [['grid', Grid], ['horizontal', Horizontal], ['vertical', Vertical]] as const;
     return (
@@ -77,6 +79,8 @@ export const MultiSelectBar: React.FC<MultiSelectBarProps> = ({
         <Divider orientation="vertical" hairline="subtle" className="h-4" />
         <Button size="sm" variant="plain" icon={<RiPlayLine size={16} />} disabled={Boolean(runDisabledReason)}
           title={runDisabledReason ?? canvasGroup.run} onClick={onRunSelected}>{canvasGroup.run}</Button>
+        {grouping.makeSheet && <Button size="sm" variant="plain" data-testid="sheet-convert"
+          icon={<Grid size={15} />} onClick={grouping.makeSheet}>{sheet.convert}</Button>}
         <Button size="sm" variant="plain" icon={<span className="otv-frame-glyph otv-ungroup-glyph" aria-hidden="true" />} onClick={grouping.ungroup}>{canvasGroup.remove}</Button>
       </div>
     );
@@ -91,7 +95,7 @@ export const MultiSelectBar: React.FC<MultiSelectBarProps> = ({
           {canvasGroup.duplicate}
         </Button>
         <Divider orientation="vertical" hairline="subtle" className="h-4" />
-        <Button size="sm" variant="plain" icon={<span className="otv-frame-glyph" aria-hidden="true" />} onClick={grouping.create}>{canvasGroup.create}</Button>
+        <GroupButton grouping={grouping} />
       </div>
     );
   }
@@ -102,7 +106,7 @@ export const MultiSelectBar: React.FC<MultiSelectBarProps> = ({
       role="toolbar"
       aria-label={isZh ? '多选节点操作栏' : 'Multi-select node actions'}
     >
-      {grouping?.create && <Button size="sm" variant="plain" onClick={grouping.create}>{canvasGroup.create}</Button>}
+      {grouping?.create && <GroupButton grouping={grouping} />}
       <span className="otv-multiselect-badge">
         {isZh ? `已选 ${selectedCount} 个节点` : `${selectedCount} selected`}
       </span>

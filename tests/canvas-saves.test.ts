@@ -94,6 +94,8 @@ test('cancel keeps edits protected on navigation and unload until explicit disca
   let prompts = 0;
   const unload = () => {
     const event = new Event('beforeunload', { cancelable: true });
+    // BeforeUnloadEvent has a writable returnValue. Node's generic Event does not.
+    Object.defineProperty(event, 'returnValue', { writable: true, value: '' });
     saves.beforeUnload(event as BeforeUnloadEvent);
     return event.defaultPrevented;
   };

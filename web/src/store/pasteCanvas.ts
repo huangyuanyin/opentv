@@ -59,7 +59,7 @@ export function pasteCanvas(
     const owner = groups?.find(g => g.nodeIds.includes(source.id));
     if (owner) {
       groups = placeMemberCopy(current, owner, source, pastedNodes[0], duplicateSizes);
-      if (owner.padding) history = groupHistory(current, { ...current, groups }, true);
+      if (owner.padding || owner.storyboardSheet) history = groupHistory(current, { ...current, groups }, true);
     }
   }
   const nextCanvasDoc: CanvasDocument = {

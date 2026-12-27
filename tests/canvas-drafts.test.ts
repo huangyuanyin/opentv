@@ -35,6 +35,12 @@ test('draft limits prioritize current content and nearest undo/redo, and reject 
   const { encodeDraft, decodeDraft } = await vite.ssrLoadModule('/src/store/canvasDrafts.ts');
   const history = Array.from({ length: 50 }, (_, i) => ({ nodes: [], edges: [{ id: String(i), source: 'a', target: 'b' }] }));
   const key = ['local', '/films', doc.projectId, doc.id, 'writer'];
+  const groups = [{ id: 'group', name: 'G', color: '#ffffff', nodeIds: ['shot'], storyboardSheet: {
+    columns: 3, rows: 3, aspectRatio: '16:9', showNumbers: true,
+  } }];
+  const shot = { id: 'shot', type: 'image', position: { x: 1, y: 2 }, data: { label: 'Shot', status: 'idle', nodeType: 'image' } };
+  const restored = decodeDraft(key, encodeDraft({ ...doc, nodes: [shot], groups }, [], []));
+  assert.deepEqual(restored.canvas.groups, groups);
   const payload = encodeDraft(doc, history, history);
   const draft = decodeDraft(key, payload);
   assert.equal(draft.past.at(-1).edges[0].id, '49');

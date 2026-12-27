@@ -5,7 +5,7 @@ import type { Locale } from '../i18n/locale';
 import type { StitchOptions } from './stitch-options';
 import { BRAND } from '../../../shared/brand.ts';
 import type { RunConfirmation, RunReview } from '@shared/run-review';
-import { apiFetch, apiUrl } from './transport';
+import { apiFetch, apiUrl, readImage } from './transport';
 import { ApiError, pollJob } from './job-poll';
 export { ApiError, JobCancelledError } from './job-poll';
 import { buildAssetUrl } from '@shared/asset-urls';
@@ -559,7 +559,7 @@ export const api = {
       { method: 'DELETE' },
     );
   },
-
+  readImage,
   getAssetFileUrl(projectId: string | null | undefined, asset: Parameters<typeof buildAssetUrl>[1]) {
     return buildAssetUrl(projectId, asset, apiUrl());
   },

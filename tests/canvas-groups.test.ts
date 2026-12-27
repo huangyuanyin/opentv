@@ -862,7 +862,8 @@ test('disk reopen, duplicate, both archives and template entry points keep compl
   const store = new ProjectStore(join(root, 'projects'));
   const templates = new TemplateStore(join(root, 'templates.json'), { env: 'off' });
   const { project, canvas } = await store.createProject({ name: 'Scene', initialNodes: nodes, initialEdges: doc.edges });
-  const groups = [{ ...right, padding: resizePadding(right, 'se', 50, 70) }, left];
+  const groups: CanvasGroup[] = [{ ...right, padding: resizePadding(right, 'se', 50, 70),
+    storyboardSheet: { columns: 3, rows: 3, aspectRatio: '16:9', showNumbers: true } }, left];
   const bytes = makeValidPng(52, 92, 170);
   const asset = await store.saveAssetBuffer(project.id, { filename: 'group.png', kind: 'image', buffer: bytes });
   const stored = structuredClone(nodes);
@@ -875,6 +876,7 @@ test('disk reopen, duplicate, both archives and template entry points keep compl
     const [first, second] = copy.groups!;
     assert.notEqual(first.id, right.id);
     assert.deepEqual(first.padding, groups[0].padding);
+    assert.deepEqual(first.storyboardSheet, groups[0].storyboardSheet);
     assert.deepEqual(first.nodeIds, copy.nodes.slice(2, 4).map(n => n.id));
     assert.deepEqual(second.nodeIds, copy.nodes.slice(0, 2).map(n => n.id));
     assert.deepEqual(copy.nodes.map(n => n.position), nodes.map(n => n.position));

@@ -1,10 +1,12 @@
 import type { CanvasEdge, CanvasNode, WorkflowTemplate } from './types.ts';
+import { normalizeSheet, placeSheet, type StoryboardSheet } from './storyboard-sheet.ts';
 
 export interface CanvasGroup {
   id: string;
   name: string;
   color: string;
   nodeIds: string[];
+  storyboardSheet?: StoryboardSheet;
   padding?: { left: number; top: number; right: number; bottom: number };
 }
 
@@ -26,14 +28,16 @@ export function createGroupId() {
 
 // Keep direct memberships from older nested documents. A container without
 // members has no representation in the flat canvas or in the node list.
-export function normalizeGroups(input: CanvasGroup[] | undefined, nodes: Pick<CanvasNode, 'id'>[]) {
+export function normalizeGroups(input: CanvasGroup[] | undefined, nodes: (Pick<CanvasNode, 'id'> & Partial<Pick<CanvasNode, 'type'>>)[]) {
   if (!Array.isArray(input) || !input.length) return [];
-  const available = new Set(nodes.map(n => n.id));
-  const reserved = new Set(available);
+  const available = new Map(nodes.map(n => [n.id, n.type]));
+  const reserved = new Set(available.keys());
   const groups: CanvasGroup[] = [];
   for (const g of input) {
     if (!g || typeof g.id !== 'string' || !g.id || reserved.has(g.id) || !Array.isArray(g.nodeIds)) continue;
-    const nodeIds = g.nodeIds.filter((id: string) => available.delete(id));
+    const sheet = g.storyboardSheet;
+    const nodeIds = g.nodeIds.filter((id: string) =>
+      (!sheet || !available.get(id) || available.get(id) === 'image') && available.delete(id));
     if (!nodeIds.length) continue;
     reserved.add(g.id);
     const pad = g.padding;
@@ -43,10 +47,33 @@ export function normalizeGroups(input: CanvasGroup[] | undefined, nodes: Pick<Ca
       id: g.id, name: typeof g.name === 'string' ? g.name : '',
       color: typeof g.color === 'string' && /^#[0-9a-f]{6}$/i.test(g.color) ? g.color : defaultGroupColor,
       nodeIds,
+      ...(sheet && { storyboardSheet: normalizeSheet(sheet, nodeIds.length) }),
       ...(validPadding && { padding: { left: pad.left, top: pad.top, right: pad.right, bottom: pad.bottom } }),
     });
   }
   return groups;
+}
+
+// Keep the old origin when the first row is deleted or regrouped. A merge can
+// supply a resolved origin because individual node positions may disagree.
+export function normalizeGroupLayout(input: CanvasGroup[] | undefined, nodes: CanvasNode[], options: {
+  before?: CanvasGraph; origins?: Map<string, CanvasNode['position']>;
+} = {}) {
+  const { before, origins } = options;
+  const groups = normalizeGroups(input, nodes);
+  for (const group of groups) {
+    if (!group.storyboardSheet) continue;
+    const old = before?.groups?.find(g => g.id === group.id);
+    if (before && (!old?.storyboardSheet || old.nodeIds.length <= group.nodeIds.length)) continue;
+    const origin = origins?.get(group.id) ?? before?.nodes.find(n => n.id === old?.nodeIds[0])?.position;
+    nodes = placeSheet(nodes, group, origin);
+  }
+  return { nodes, groups };
+}
+
+export function afterNodeRemoval(current: CanvasGraph, nodes: CanvasNode[]): Pick<CanvasGraph, 'nodes' | 'groups'> {
+  return current.groups && nodes.length < current.nodes.length
+    ? normalizeGroupLayout(current.groups, nodes, { before: current }) : { nodes };
 }
 
 export function assignMembers(groups: CanvasGroup[], targets: ReadonlyMap<string, string | undefined>) {

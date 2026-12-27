@@ -1,6 +1,7 @@
 import { CanvasGroups } from './CanvasGroups';
+import { StoryboardTile } from './StoryboardTile';
 import { layoutCanvasGroups } from '@shared/group-layout';
-import { applyCanvasSelection, useCanvasGroups } from './useCanvasGroups';
+import { applyCanvasSelection, flowNodes, useCanvasGroups } from './useCanvasGroups';
 import { WorkflowFailures } from './WorkflowFailures';
 import { useScopedTimeout } from '../common/useScopedTimeout';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -141,6 +142,7 @@ const NODE_TYPES: NodeTypes = {
   text: TextNode,
   script: ScriptNode,
   image: ImageNode,
+  storyboard: StoryboardTile,
   video: VideoNode,
   director: DirectorNode,
   editor: EditorNode,
@@ -602,17 +604,8 @@ const CanvasInner: React.FC = () => {
 
   const grouping = useCanvasGroups(canvas, selectedNodeIds, measuredRef.current, dimsTick, stageSize);
   const rfNodes: Node<CanvasNodeData>[] = useMemo(
-    () =>
-      canvasNodes.map((n) => ({
-        id: n.id,
-        type: n.type,
-        position: n.position,
-        data: n.data,
-        selected: selectedNodeIds.includes(n.id),
-        className: grouping.memberIds.has(n.id) ? 'otv-group-member' : undefined,
-        measured: measuredRef.current[n.id],
-      })),
-    [canvasNodes, selectedNodeIds, dimsTick, grouping.memberIds],
+    () => flowNodes(canvasNodes, selectedNodeIds, measuredRef.current, grouping.memberIds, grouping.tiles),
+    [canvasNodes, selectedNodeIds, dimsTick, grouping.memberIds, grouping.tiles],
   );
 
   const runningIds = useMemo(
@@ -784,7 +777,7 @@ const CanvasInner: React.FC = () => {
       );
       const mapped: CanvasNode[] = nextRf.map((n) => ({
         id: n.id,
-        type: (n.type as NodeType) ?? 'text',
+        type: n.type === 'storyboard' ? 'image' : (n.type as NodeType) ?? 'text',
         position: n.position,
         data: n.data,
       }));
@@ -1436,7 +1429,7 @@ const CanvasInner: React.FC = () => {
       if (isMod) {
         const lower = ev.key.toLowerCase();
         if (lower === 'g') {
-          const action = ev.shiftKey ? grouping.ungroup : grouping.create;
+          const action = ev.altKey ? grouping.makeSheet : ev.shiftKey ? grouping.ungroup : grouping.create;
           if (action) { ev.preventDefault(); action(); }
           return;
         }
@@ -1618,10 +1611,10 @@ const CanvasInner: React.FC = () => {
 
   const singleSelectedNode = useMemo(
     () =>
-      selectedNodeIds.length === 1
+      selectedNodeIds.length === 1 && !grouping.tiles.has(selectedNodeIds[0])
         ? canvasNodes.find((n) => n.id === selectedNodeId)
         : undefined,
-    [canvasNodes, selectedNodeId, selectedNodeIds.length],
+    [canvasNodes, selectedNodeId, selectedNodeIds, grouping.tiles],
   );
 
   const isModalOpen = useCallback(() => Boolean(useAppStore.getState().modal), []);
@@ -1808,6 +1801,9 @@ const CanvasInner: React.FC = () => {
           onDelete={handleElementsDelete}
           onNodeDragStart={grouping.startMembers}
           onNodeDragStop={grouping.stop}
+          onNodeClick={(event, node) => {
+            if (!checkingDraft && node.type === 'storyboard' && !event.shiftKey && !event.ctrlKey && !event.metaKey) grouping.selectSheet(node.id);
+          }}
           onSelectionEnd={grouping.finishBoxSelection}
           isValidConnection={handleIsValidConnection}
           onConnect={handleConnect}

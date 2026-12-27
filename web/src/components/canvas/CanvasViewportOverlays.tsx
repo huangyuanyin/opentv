@@ -27,7 +27,7 @@ export function CanvasSelectionBar({
   const transform = useStore(s => frame ? s.transform : null);
   if (!transform) return <MultiSelectBar {...props} />;
   const [x, y, zoom] = transform;
-  const style = groupToolbarPosition(frame, { x, y, zoom }, stageWidth, stageHeight, !!grouping?.multiBounds);
+  const style = groupToolbarPosition(frame, { x, y, zoom }, stageWidth, stageHeight, !!grouping?.multiBounds, !!grouping?.selected?.storyboardSheet);
   return style === null ? null : <MultiSelectBar {...props} style={style} />;
 }
 

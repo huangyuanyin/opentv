@@ -127,7 +127,7 @@ export function CanvasGroups({ groups, disabled, onMenu }: Props) {
               }} />
           ) : group.name}
         </div>
-        {selected && (['nw', 'ne', 'sw', 'se'] as const).map(corner => (
+        {selected && !group.storyboardSheet && (['nw', 'ne', 'sw', 'se'] as const).map(corner => (
           <span key={corner} className="otv-group-corner" data-corner={corner}
             onPointerDown={e => begin(e, group, corner)} />
         ))}

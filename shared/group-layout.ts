@@ -1,5 +1,6 @@
 import { computeCompactAutoLayout, getNodeDimensions } from './canvas-graph.ts';
 import { assignMembers } from './canvas-groups.ts';
+import { placeSheet, tileSize, type StoryboardSheet } from './storyboard-sheet.ts';
 import type { CanvasEdge, CanvasGroup, CanvasNode } from './types.ts';
 import {
   clampPadding, clearOffset, defaultPadding, groupFrames, occupied, preserveFrames, selectionBounds,
@@ -121,11 +122,44 @@ export function droppedGroups(groups: CanvasGroup[], before: CanvasNode[], after
     if (owner && whole.has(owner)) continue;
     const size = getNodeDimensions(n, measured);
     const x = n.position.x + size.width / 2, y = n.position.y + size.height / 2;
-    const target = frames.findLast(f => !whole.has(f.group.id) && x >= f.x && x <= f.x + f.width && y >= f.y && y <= f.y + f.height);
+    const target = frames.findLast(f => !whole.has(f.group.id) && (!f.group.storyboardSheet || n.type === 'image') &&
+      x >= f.x && x <= f.x + f.width && y >= f.y && y <= f.y + f.height);
     if (target?.group.id !== owner) targets.set(n.id, target?.group.id);
   }
   const next = targets.size ? assignMembers(groups, targets) : groups;
   return preserveFrames(frames, next, after, measured, whole);
+}
+
+export function resizeSheet(
+  nodes: CanvasNode[], group: CanvasGroup, sheet: StoryboardSheet,
+  groups: CanvasGroup[] = [group], measured: Measurements = {},
+) {
+  const limit = sheet.columns * sheet.rows;
+  const resized = { ...group, nodeIds: group.nodeIds.slice(0, limit), storyboardSheet: sheet };
+  const placed = placeSheet(nodes, resized);
+  if (limit >= group.nodeIds.length) return { group: resized, nodes: placed };
+
+  const byId = new Map(placed.map(n => [n.id, n]));
+  const first = byId.get(resized.nodeIds[0])!.position;
+  const x = first.x + tileSize(sheet).width * sheet.columns + 80;
+  let y = first.y;
+  const released = group.nodeIds.slice(limit).map(id => {
+    const node = byId.get(id)!;
+    const position = { x, y };
+    y += getNodeDimensions(node, measured).height + 48;
+    return { ...node, position };
+  });
+  // Move the released column as one unit, leaving the rest of the canvas intact.
+  const members = new Set(group.nodeIds);
+  const frames = groupFrames([resized, ...groups.filter(g => g.id !== group.id)], placed, measured);
+  const obstacles = occupied(frames, placed.filter(n => !members.has(n.id)), measured);
+  const shift = clearOffset(selectionBounds([], released, measured)!, obstacles);
+  for (const n of released) {
+    n.position.x += shift.x;
+    n.position.y += shift.y;
+    byId.set(n.id, n);
+  }
+  return { group: resized, nodes: placed.map(n => byId.get(n.id)!) };
 }
 
 export function arrangeGroup(

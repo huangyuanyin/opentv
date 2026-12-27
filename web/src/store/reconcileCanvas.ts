@@ -1,10 +1,10 @@
-import { normalizeGroups } from '../../../shared/canvas-groups.ts';
-import { groupOwners } from './canvasHistory';
+import { normalizeGroupLayout } from '../../../shared/canvas-groups.ts';
+import { groupOwners, mergeSheetOrder } from './canvasHistory';
 import type { canvasUpdate } from './canvasBase';
 import type { UnconfirmedWrite } from './writeCanvas';
 import type { StoreApi } from 'zustand';
 import type { AppState } from './useAppStore';
-import type { CanvasDocument, CanvasGroup } from '@shared/types';
+import type { CanvasDocument, CanvasGroup, CanvasNode } from '@shared/types';
 
 function equal(a: unknown, b: unknown) {
   return a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -51,6 +51,11 @@ function groupMap(doc: CanvasDocument) {
   return new Map(doc.groups?.map(group => [group.id, group]));
 }
 
+function sheetOrigin(doc: CanvasDocument, group: CanvasGroup | undefined) {
+  if (!group?.storyboardSheet) return;
+  return doc.nodes.find(n => n.id === group.nodeIds[0])?.position;
+}
+
 // An empty frame isn't stored. Ungroup leaves every original member in
 // place and unassigned. A deleted, dragged or reassigned member does not.
 function ungroupedFrames(base: CanvasDocument, local: CanvasDocument, edits: Map<string, CanvasGroup>, owners: Map<string, string>) {
@@ -89,6 +94,7 @@ function mergeGroups(base: CanvasDocument, local: CanvasDocument, remote: Canvas
   const sent = prior.map(groupMap);
   const ungrouped = ungroupedFrames(base, local, edits, edited);
   const frames: CanvasGroup[] = [];
+  const origins = new Map<string, CanvasNode['position']>();
   for (const id of new Set([...edits.keys(), ...disk.keys()])) {
     const original = originals.get(id), edit = edits.get(id), saved = disk.get(id);
     if (ungrouped?.has(id)) {
@@ -101,7 +107,7 @@ function mergeGroups(base: CanvasDocument, local: CanvasDocument, remote: Canvas
     // A lost response may hide a rename (or style edit) that another editor
     // has since reverted. Compare each field independently of membership.
     if (edit && saved && ancestor) {
-      for (const field of ['name', 'color', 'padding'] as const) {
+      for (const field of ['name', 'color', 'padding', 'storyboardSheet'] as const) {
         if (equal(edit[field], saved[field]) || equal(edit[field], ancestor[field])) continue;
         if (!equal(saved[field], ancestor[field]) || previous.some(g => equal(g[field], edit[field]))) conflict = true;
       }
@@ -109,9 +115,21 @@ function mergeGroups(base: CanvasDocument, local: CanvasDocument, remote: Canvas
     const frame = edit && saved && ancestor ? mergeFields(ancestor, edit, saved, previous) : saved ?? edit!;
     const members = edit && equal(original?.nodeIds, saved?.nodeIds) ? edit.nodeIds :
       [...new Set([...(saved?.nodeIds ?? []), ...(edit?.nodeIds ?? [])])];
-    frames.push({ ...frame, nodeIds: members.filter(node => owners.get(node) === id) });
+    let nodeIds = members.filter(node => owners.get(node) === id);
+    if (frame.storyboardSheet && ancestor && edit && saved) {
+      const baseline = previous.find(g => equal(g.nodeIds, saved.nodeIds)) ?? ancestor;
+      const order = mergeSheetOrder(nodeIds, baseline.nodeIds, edit.nodeIds, saved.nodeIds);
+      conflict ||= order.conflict;
+      nodeIds = order.nodeIds;
+      // Reordering moves individual cards, not the board. Resolve its translation
+      // separately so two permutations cannot shift the grid by a row or column.
+      const start = sheetOrigin(local, edit);
+      const origin = equal(start, sheetOrigin(base, original)) ? sheetOrigin(remote, saved) : start;
+      if (origin) origins.set(id, origin);
+    }
+    frames.push({ ...frame, nodeIds });
   }
-  return { frames, conflict };
+  return { frames, conflict, origins };
 }
 
 export function reconcileCanvas(local: CanvasDocument, remote: CanvasDocument, base: CanvasDocument | undefined, ...prior: CanvasDocument[]) {
@@ -132,8 +150,8 @@ export function reconcileWithConflicts(local: CanvasDocument, remote: CanvasDocu
   }
   const groups = (base.groups || local.groups || remote.groups) && mergeGroups(base, local, remote, prior, ids);
   const canvas = {
-    ...remote, nodes, edges,
-    ...(groups && { groups: normalizeGroups(groups.frames, nodes) }),
+    ...remote, edges,
+    ...(groups ? normalizeGroupLayout(groups.frames, nodes, { origins: groups.origins }) : { nodes }),
     ...mergeFields(fields(base), fields(local), fields(remote), prior.map(fields)),
   };
   return { canvas, groupConflict: groups?.conflict };

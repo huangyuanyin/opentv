@@ -1,3 +1,4 @@
+import { jaSheet, koSheet } from './storyboard-sheet.ts';
 import { creationFailure } from './creation-failure.ts';
 // The eager error formatter uses local-video-errors. Keep this lazy dictionary independent.
 import videoWarning from '../../../shared/local-video-warning.json' with { type: 'json' };
@@ -120,6 +121,7 @@ const ja = { ...en, creationFailure: creationFailure['ja-JP'], missingVideoNodes
   openskydive: openskydiveJa,
   voiceCompanion: voiceCompanionJa,
   stageActors: jaStageActors,
+  sheet: jaSheet,
   seedanceBanner: jaSeedanceBanner,
   review: { captions: '字幕', version: 'バージョン', download: 'ダウンロード' },
   agentStatus: {
@@ -209,6 +211,7 @@ const ko = { ...en, creationFailure: creationFailure['ko-KR'], missingVideoNodes
   openskydive: openskydiveKo,
   voiceCompanion: voiceCompanionKo,
   stageActors: koStageActors,
+  sheet: koSheet,
   seedanceBanner: koSeedanceBanner,
   review: { captions: '자막', version: '버전', download: '다운로드' },
   agentStatus: {

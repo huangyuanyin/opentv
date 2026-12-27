@@ -1,5 +1,6 @@
 import { OPENTV_PRISM_PUBLIC_ORIGIN } from '../../../shared/prism-templates.ts';
 import { BRAND } from '../../../shared/brand.ts';
+import { isExternalAssetUrl } from '../../../shared/asset-urls.ts';
 import { productApiPrefix, type AuthFailure, type SessionAccount } from '@opendesignai/contracts';
 import { shellFetch, type ShellSdk } from '@opendesignai/shell-sdk';
 import { hostedApiPrefix, standaloneApiPrefix } from '../../../shared/api-prefix.ts';
@@ -100,7 +101,17 @@ export function offlineFetchFailed(error: unknown) {
 
 const standaloneFetch = (url: string, init?: RequestInit) => fetch(url, init);
 
-// Only the public CMS is external. A failed sidecar fetch still matters offline.
+// Never forward host credentials or project headers to a remote image origin.
+export async function readImage(url: string, signal: AbortSignal) {
+  if (!url) throw new Error('Missing image');
+  const response = await (isExternalAssetUrl(url)
+    ? standaloneFetch(url, { signal, credentials: 'omit', mode: 'cors', referrerPolicy: 'no-referrer' })
+    : apiFetch(url, { signal }));
+  if (!response.ok) throw new Error('Image unavailable');
+  return response.blob();
+}
+
+// A failed sidecar fetch still matters offline.
 export async function fetchPublicJson(url: string, signal: AbortSignal) {
   const init: RequestInit = { credentials: 'omit', redirect: 'error', cache: 'no-store', signal };
   try {

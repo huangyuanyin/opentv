@@ -4,6 +4,7 @@ import { computeCanvasRevision } from '../server/projects/canvas-revision.ts';
 import type { CanvasDocument, CanvasGroup } from '../shared/types.ts';
 import { droppedGroups, groupFrames, resizePadding } from '../shared/group-layout.ts';
 import { loadCanvasStore } from './helpers/canvas-store.ts';
+import { placeSheet } from '../shared/storyboard-sheet.ts';
 
 function group(id: string, ...nodeIds: string[]): CanvasGroup {
   return { id, name: id, color: '#112233', nodeIds };
@@ -37,6 +38,62 @@ async function conflict(t: TestContext, base: CanvasDocument, remote: CanvasDocu
     return canvas;
   };
   return { state: useAppStore.getState(), prompts, writes, flush: () => canvasSaves.flushAll() };
+}
+
+for (const [edit, order, accept, expected] of [
+  ['1023', '0132', true, '1032'],
+  ['1023', '0213', true, '1023'],
+  ['1023', '0213', false, '0213'],
+  ['0321', '1032', true, '0321'],
+] as const) {
+  test('sheet reorder on 409 keeps order and positions together: ' + expected, async t => {
+    function board(ids: string) {
+      const frame = { ...group('A', ...ids), storyboardSheet: {
+        rows: 2, columns: 2, aspectRatio: '16:9' as const, showNumbers: true,
+      } };
+      const canvas = scene(frame);
+      return { ...canvas, nodes: placeSheet(canvas.nodes, frame) };
+    }
+    const { state, flush, prompts, writes } = await conflict(t, board('0123'), board(order), accept);
+    const local = board(edit);
+    state.editGroups(local.groups, local.nodes);
+    assert.ok(await flush());
+    assert.equal(prompts.length, Number(order !== '0132'));
+    assert.equal(writes.length, Number(accept));
+    const actual = state.getActiveCanvas();
+    assert.deepEqual(actual.groups, board(expected).groups);
+    assert.deepEqual(actual.nodes, board(expected).nodes);
+  });
+}
+
+test('a concurrent rename keeps the origin of the newly converted storyboard', async t => {
+  const ordinary = group('A', '1', '0', '2', '3');
+  const sheet = { ...group('A', '0', '1', '2', '3'), storyboardSheet: {
+    columns: 2, rows: 2, aspectRatio: '16:9' as const, showNumbers: true,
+  } };
+  const remote = scene(sheet);
+  remote.nodes = placeSheet(remote.nodes, sheet);
+  const { state, flush, writes, prompts } = await conflict(t, scene(ordinary), remote);
+  state.editGroups([{ ...ordinary, name: 'Renamed' }]);
+  assert.ok(await flush());
+  assert.deepEqual(prompts, []);
+  assert.deepEqual(writes[0].groups, [{ ...sheet, name: 'Renamed' }]);
+  assert.deepEqual(writes[0].nodes, remote.nodes);
+});
+
+for (const concurrent of [false, true]) {
+  test('sheet edits merge with a rename and prompt for a competing layout: ' + concurrent, async t => {
+    const frame = group('A', '0');
+    const layout: NonNullable<CanvasGroup['storyboardSheet']> = {
+      columns: 2, rows: 2, aspectRatio: '16:9', showNumbers: true,
+    };
+    const remote = scene({ ...frame, name: 'Remote', ...(concurrent && { storyboardSheet: { ...layout, columns: 3 } }) });
+    const { state, flush, prompts, writes } = await conflict(t, scene(frame), remote);
+    state.editGroups([{ ...frame, storyboardSheet: layout }]);
+    assert.ok(await flush());
+    assert.equal(prompts.length, Number(concurrent));
+    assert.deepEqual(writes[0].groups, [{ ...frame, name: 'Remote', storyboardSheet: layout }]);
+  });
 }
 
 test('deleting the last local members preserves a concurrent addition to the empty group', async t => {
