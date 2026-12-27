@@ -21,7 +21,6 @@ import { createStore, useStore, type StoreApi } from 'zustand';
 import { hasConnectionContent, markConnectionChanges, reconnectScriptShots } from './canvasRegeneration';
 import { completeGroups, includesWholeGroup, normalizeGroups } from '@shared/canvas-groups';
 import type { GroupPlacement, Measurements } from '@shared/group-placement';
-import { pasteCanvas } from './pasteCanvas';
 import { canvasPersistence, matchesSavedCanvas } from './canvasPersistence';
 import { recoveryFields, type CanvasDraft, type DraftKey } from './canvasDrafts';
 import { watchCanvasCache, withoutCanvases } from './canvasCache';
@@ -1161,6 +1160,13 @@ export function homeDraftKey(account: AccountStatus | null) {
 
 function productLocale(locale: string): Locale {
   return matchLanguage(locale) ?? 'en-US';
+}
+
+// Canvas and storyboard actions return the new nodes synchronously. Load their
+// shared placement code with the workspace, before either view can accept input.
+let pasteCanvas: typeof import('./pasteCanvas').pasteCanvas | undefined;
+export async function loadCanvasClipboard() {
+  pasteCanvas = (await import('./pasteCanvas')).pasteCanvas;
 }
 
 // OpenTV has a single active router. Give each mount fresh actions so late API
@@ -2814,6 +2820,7 @@ function createAppStore(
     const { clipboard, locale } = get();
     const current = get().getActiveCanvas();
     if (!current || !clipboard?.nodes.length) return [];
+    if (!pasteCanvas) throw new Error('Canvas clipboard has not been loaded');
     const key = canvasKey(current.projectId, current.id);
 
     const suffix = locale === 'zh-CN' ? ' (副本)' : ' (Copy)';
