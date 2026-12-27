@@ -252,8 +252,16 @@ describe('storyboardItems media browser helpers', () => {
     assert.equal(formatVideoDuration(75, true), '1:15');
   });
 
+  it('switches to minutes only when tenths round up to 60 seconds', () => {
+    assert.equal(formatVideoDuration(59.5, false), '59.5s');
+    assert.equal(formatVideoDuration(59.94, false), '59.9s');
+    assert.equal(formatVideoDuration(59.95, false), '1:00');
+    assert.equal(formatVideoDuration(59.96), '1:00');
+  });
+
   it('carries rounded video seconds into the next minute', () => {
     assert.equal(formatVideoDuration(119.4), '1:59');
+    assert.equal(formatVideoDuration(119.49), '1:59');
     assert.equal(formatVideoDuration(119.6), '2:00');
     assert.equal(formatVideoDuration(179.99, false), '3:00');
   });
