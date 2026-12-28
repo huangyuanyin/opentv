@@ -155,7 +155,10 @@ export const extractFrameTool = {
       return { ...result, createdNodeId: meta, canvasRevision: canvas.revision };
     } catch (error) {
       // A project metadata write can fail after the canvas already references the PNG.
-      if (!canvasCommitted) await store.deleteAsset(projectId, result.asset.relativePath);
+      if (!canvasCommitted) {
+        // fail-open: cleanup must preserve the original error for TurnGuard's conflict handling.
+        await store.deleteAsset(projectId, result.asset.relativePath).catch(() => undefined);
+      }
       throw error;
     }
   },

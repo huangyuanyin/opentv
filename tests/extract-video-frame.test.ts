@@ -199,11 +199,12 @@ test('video frames preserve presentation time, ownership and the original pixels
     const originals = await images();
     await store.updateProject(projectId, { coverAssetPath: undefined });
     const save = store.saveAssetBuffer.bind(store);
-    t.mock.method(store, 'saveAssetBuffer', async (...args: Parameters<typeof save>) => {
+    const saveWithEdit = (name: string) => async (...args: Parameters<typeof save>) => {
       const image = await save(...args);
-      await store.updateCanvas(projectId, canvas.id, { name: 'Concurrent edit' });
+      await store.updateCanvas(projectId, canvas.id, { name });
       return image;
-    }, { times: 1 });
+    };
+    t.mock.method(store, 'saveAssetBuffer', saveWithEdit('Concurrent edit'), { times: 1 });
     const conflict = await call({ canvasId: canvas.id, nodeId: node.id });
     assert.equal(conflict.structuredContent?.code, 'CANVAS_REVISION_CONFLICT');
     assert.deepEqual((await images()).map(a => a.id).sort(), originals.map(a => a.id).sort());
@@ -240,6 +241,16 @@ test('video frames preserve presentation time, ownership and the original pixels
     assert.equal(final.nodes.length, before.nodes.length + 1);
     assert.ok(final.edges.some(e => e.source === frame.createdNodeId && e.target === next.id && e.targetHandle === 'first_frame'));
     assert.equal(final.nodes.find(n => n.id === next.id)?.data.label, 'Continuation');
+
+    await t.test('failed PNG cleanup preserves the revision conflict and closes the turn to writes', async t => {
+      t.mock.method(store, 'saveAssetBuffer', saveWithEdit('Another edit'));
+      const cleanup = t.mock.method(store, 'deleteAsset', async () => { throw new Error('PNG is locked'); });
+      const response = await callOpenTvMcpTool('opentv_extract_video_frame',
+        { projectId, nodeId: node.id, target: 'last' }, { projectStore: store, providers, executor, turn });
+      assert.equal(cleanup.mock.callCount(), 1);
+      assert.equal(response.structuredContent?.code, 'CANVAS_REVISION_CONFLICT');
+      assert.equal(turn.writesClosed, true);
+    });
 
     await t.test('a failed project metadata write keeps the PNG referenced by the committed canvas', async t => {
       const rename = fs.rename;
