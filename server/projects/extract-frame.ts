@@ -66,8 +66,11 @@ async function saveFrame(store: ProjectStore, projectId: string, input: z.infer<
     imageOrigin: { model: 'local:extracted-frame', mode: 'extracted-frame' },
     frameSource: { sourceProjectId: owner, sourceAssetId: source.id, sourceNodeId: node?.id, sourceTakeId: current?.takeId, target, actualTimeSec },
   });
-  emitEvent({ type: 'assets:updated', projectId, canvasId, payload: { source: 'extracted-frame' } });
   return { asset: toAssetRef(saved), actualTimeSec };
+}
+
+function notifyFrameSaved(projectId: string, canvasId?: string) {
+  emitEvent({ type: 'assets:updated', projectId, canvasId, payload: { source: 'extracted-frame' } });
 }
 
 export function registerFrameRoute(api: Hono, store: ProjectStore, allowed: (c: Context, id: string) => boolean) {
@@ -81,7 +84,10 @@ export function registerFrameRoute(api: Hono, store: ProjectStore, allowed: (c: 
     const input = body.safeParse(raw);
     if (!input.success) return c.json({ error: 'invalid_frame_request' }, 400);
     try {
-      return assetResponse(c, await saveFrame(store, c.req.param('id'), input.data, owner => allowed(c, owner), c.req.raw.signal));
+      const projectId = c.req.param('id');
+      const result = await saveFrame(store, projectId, input.data, owner => allowed(c, owner), c.req.raw.signal);
+      notifyFrameSaved(projectId, input.data.canvasId);
+      return assetResponse(c, result);
     } catch (error) {
       const code = error instanceof FrameError ? error.code : '';
       if (code === 'asset_forbidden') return c.json({ error: code }, 403);
@@ -121,16 +127,32 @@ export const extractFrameTool = {
     const result = await saveFrame(store, projectId, {
       ...args, canvasId, relativePath: location, sourceProjectId: asset?.sourceProjectId,
     }, access, signal, source);
-    if (args.createCanvasNode === false) return result;
+    if (args.createCanvasNode === false) {
+      notifyFrameSaved(projectId, canvasId);
+      return result;
+    }
     const suffix = target === 'time' ? frameTime(result.actualTimeSec) : target === 'last' ? 'Last Frame' : 'First Frame';
     const label = args.label || `${source?.data.label || path.parse(location).name} · ${suffix}`;
-    const { canvas, meta } = await store.mutateCanvas(projectId, canvasId, current => {
-      signal?.throwIfAborted();
-      const node = frameNode(current.nodes, source, result.asset, label, 'node-' + randomUUID());
-      return { patch: { nodes: [...current.nodes, node] }, meta: node.id };
-    }, { expectedRevision: revision });
-    committed?.(canvas);
-    emitEvent({ type: 'canvas:updated', projectId, canvasId, payload: { canvas } });
-    return { ...result, createdNodeId: meta, canvasRevision: canvas.revision };
+    let canvasCommitted = false;
+    try {
+      const { canvas, meta } = await store.mutateCanvas(projectId, canvasId, current => {
+        signal?.throwIfAborted();
+        const node = frameNode(current.nodes, source, result.asset, label, 'node-' + randomUUID());
+        return { patch: { nodes: [...current.nodes, node] }, meta: node.id };
+      }, {
+        expectedRevision: revision,
+        onCanvasCommit() {
+          canvasCommitted = true;
+          notifyFrameSaved(projectId, canvasId);
+        },
+      });
+      committed?.(canvas);
+      emitEvent({ type: 'canvas:updated', projectId, canvasId, payload: { canvas } });
+      return { ...result, createdNodeId: meta, canvasRevision: canvas.revision };
+    } catch (error) {
+      // A project metadata write can fail after the canvas already references the PNG.
+      if (!canvasCommitted) await store.deleteAsset(projectId, result.asset.relativePath);
+      throw error;
+    }
   },
 };

@@ -41,10 +41,11 @@ export async function extractVideoFrame({ videoPath, target, timestampSec, signa
   const tick = num / den;
   if (!Number.isFinite(tick) || tick <= 0) throw new FrameError('extract_frame_failed');
   const fileStart = Number(format?.start_time) || 0;
-  // WebM mediaTime uses the cluster timeline. Audio preroll and a shifted
-  // first cluster both affect FFmpeg's seek origin, not the browser clock.
-  const matroska = format?.format_name?.split(',').includes('matroska');
-  const origin = matroska ? 0 : fileStart;
+  const containers = format?.format_name?.split(',') ?? [];
+  const matroska = containers.includes('matroska');
+  // Browser mediaTime preserves MP4 presentation offsets and WebM cluster
+  // timestamps. FFmpeg input seeks are still relative to fileStart.
+  const origin = matroska || containers.includes('mp4') ? 0 : fileStart;
   const start = Number(stream.start_time) || 0;
   const time = target === 'time' ? Math.max(0, timestampSec!) + origin : undefined;
   const first = target === 'first' || (time !== undefined && time <= start);

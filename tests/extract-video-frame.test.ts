@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import fs, { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -195,7 +195,20 @@ test('video frames preserve presentation time, ownership and the original pixels
     assert.ok(!assetOnly.isError);
     assert.equal(assetOnly.structuredContent?.canvasRevision, undefined);
 
+    const images = () => store.listProjectAssets(projectId, { kind: 'image' });
+    const originals = await images();
+    const save = store.saveAssetBuffer.bind(store);
+    t.mock.method(store, 'saveAssetBuffer', async (...args: Parameters<typeof save>) => {
+      const image = await save(...args);
+      await store.updateCanvas(projectId, canvas.id, { name: 'Concurrent edit' });
+      return image;
+    }, { times: 1 });
+    const conflict = await call({ canvasId: canvas.id, nodeId: node.id });
+    assert.equal(conflict.structuredContent?.code, 'CANVAS_REVISION_CONFLICT');
+    assert.deepEqual((await images()).map(a => a.id).sort(), originals.map(a => a.id).sort());
+
     const before = await store.getCanvas(projectId, canvas.id);
+    assert.equal(before.name, 'Concurrent edit');
     const receipts: AgentCanvasReceipt[] = [];
     const turn = new TurnGuard({
       projectId, canvasId: canvas.id, revision: before.revision!, mode: 'canvas-only',
@@ -215,8 +228,25 @@ test('video frames preserve presentation time, ownership and the original pixels
     await edit('opentv_connect_nodes', { source: frame.createdNodeId, target: next.id, targetHandle: 'first_frame' });
     await edit('opentv_update_node', { nodeId: next.id, label: 'Continuation' });
     const final = await store.getCanvas(projectId, canvas.id);
+    assert.equal((await images()).length, originals.length + 1);
+    assert.equal(final.nodes.length, before.nodes.length + 1);
     assert.ok(final.edges.some(e => e.source === frame.createdNodeId && e.target === next.id && e.targetHandle === 'first_frame'));
     assert.equal(final.nodes.find(n => n.id === next.id)?.data.label, 'Continuation');
+
+    await t.test('a failed project metadata write keeps the PNG referenced by the committed canvas', async t => {
+      const rename = fs.rename;
+      t.mock.method(fs, 'rename', async (from: string, to: string) => {
+        if (to === join(project.rootDir, 'project.json')) throw new Error('metadata write failed');
+        await rename(from, to);
+      });
+      const partial = await call({ canvasId: canvas.id, nodeId: node.id });
+      assert.ok(partial.isError);
+      const reopened = await store.getCanvas(projectId, canvas.id);
+      assert.equal(reopened.nodes.length, final.nodes.length + 1);
+      const ref = reopened.nodes.at(-1)?.data.outputAssets?.[0];
+      assert.ok(ref && (await images()).some(a => a.id === ref.id));
+      assert.ok(PNG.sync.read(await readFile(join(project.rootDir, ref.relativePath))).data.equals(pixels(89)));
+    });
   } finally {
     await handle.close();
   }
@@ -241,6 +271,29 @@ test('variable frame intervals, single-frame clips, cancellation and unreadable 
   await assert.rejects(extractVideoFrame({ videoPath, target: 'last', signal: AbortSignal.abort() }));
   await writeFile(single, 'broken');
   await assert.rejects(extractVideoFrame({ videoPath: single, target: 'last' }));
+});
+
+test('MP4 captures preserve positive presentation timestamps with and without audio', async t => {
+  const { ffmpeg, ffprobe } = await resolveMediaBinaries();
+  if (!ffmpeg || !ffprobe) return t.skip('FFmpeg tools unavailable');
+  const dir = await mkdtemp(join(tmpdir(), 'opentv-mp4-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const name of ['silent', 'audio', 'shifted']) {
+    const videoPath = join(dir, name + '.mp4');
+    const audio = name === 'audio' ? ['-f', 'lavfi', '-i', 'anullsrc=d=2', '-c:a', 'aac'] : [];
+    const offset = name === 'shifted' ? ['-output_ts_offset', '0.52'] : ['-avoid_negative_ts', 'make_zero'];
+    await runCommand(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i',
+      'nullsrc=s=64x64:r=25:d=2,geq=lum=30+3*N:cb=128:cr=128', ...audio,
+      '-c:v', 'libx264', '-bf', '2', '-b_strategy', '0', '-g', '10', ...offset, videoPath]);
+    const { stdout } = await runCommand(ffmpeg, ['-v', 'error', '-i', videoPath, '-an',
+      '-vf', 'select=eq(n\\,23)', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'], { encoding: 'buffer' });
+    const start = name === 'shifted' ? 0.52 : 0.08;
+    const timestampSec = start + 23 / 25;
+    const frame = await extractVideoFrame({ videoPath, target: 'time', timestampSec });
+    assert.ok(PNG.sync.read(frame.buffer).data.equals(stdout), name);
+    assert.ok(Math.abs(frame.actualTimeSec - timestampSec) < 1e-6, name);
+    assert.ok(Math.abs((await extractVideoFrame({ videoPath, target: 'first' })).actualTimeSec - start) < 1e-6, name);
+  }
 });
 
 test('WebM captures use the displayed mediaTime despite Opus preroll or a shifted start', async t => {
