@@ -197,6 +197,7 @@ test('video frames preserve presentation time, ownership and the original pixels
 
     const images = () => store.listProjectAssets(projectId, { kind: 'image' });
     const originals = await images();
+    await store.updateProject(projectId, { coverAssetPath: undefined });
     const save = store.saveAssetBuffer.bind(store);
     t.mock.method(store, 'saveAssetBuffer', async (...args: Parameters<typeof save>) => {
       const image = await save(...args);
@@ -206,7 +207,12 @@ test('video frames preserve presentation time, ownership and the original pixels
     const conflict = await call({ canvasId: canvas.id, nodeId: node.id });
     assert.equal(conflict.structuredContent?.code, 'CANVAS_REVISION_CONFLICT');
     assert.deepEqual((await images()).map(a => a.id).sort(), originals.map(a => a.id).sort());
+    assert.equal((await store.getProject(projectId)).coverAssetPath, undefined);
+    await store.saveAssetBuffer(projectId, { filename: 'after-conflict.mp4', kind: 'video', buffer: await readFile(videoPath) });
+    const cover = (await store.getProject(projectId)).coverAssetPath;
+    assert.ok(cover && (await readFile(join(project.rootDir, cover))).length > 0);
 
+    await store.updateProject(projectId, { coverAssetPath: undefined });
     const before = await store.getCanvas(projectId, canvas.id);
     assert.equal(before.name, 'Concurrent edit');
     const receipts: AgentCanvasReceipt[] = [];
@@ -221,6 +227,8 @@ test('video frames preserve presentation time, ownership and the original pixels
     };
     const frame = await edit('opentv_extract_video_frame', { nodeId: node.id, target: 'last' });
     const saved = await store.getCanvas(projectId, canvas.id);
+    const framePath = saved.nodes.find(n => n.id === frame.createdNodeId)?.data.outputAssets?.[0].relativePath;
+    assert.ok(framePath && (await store.getProject(projectId)).coverAssetPath === framePath);
     assert.equal(frame.canvasRevision, saved.revision);
     assert.equal(turn.binding.revision, saved.revision);
     assert.deepEqual(receipts[0].changes?.added, [frame.createdNodeId]);

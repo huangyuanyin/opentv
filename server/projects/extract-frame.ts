@@ -10,6 +10,7 @@ import { assetResponse } from '../asset-response.ts';
 import { emitEvent } from '../events.ts';
 import { extractVideoFrame, FrameError } from '../media/extract-frame.ts';
 import { templateMediaSource, toAssetRef } from './asset-paths.ts';
+import type { SaveAssetBufferOptions } from './asset-save.ts';
 import { resolveInputAsset, type ProjectAccess } from './source-access.ts';
 import { CanvasRevisionConflictError, computeCanvasRevision, type ProjectStore } from './store.ts';
 
@@ -24,7 +25,7 @@ const body = z.object({
 });
 
 async function saveFrame(store: ProjectStore, projectId: string, input: z.infer<typeof body>,
-  access: ProjectAccess, signal?: AbortSignal, node?: CanvasNode) {
+  access: ProjectAccess, signal?: AbortSignal, node?: CanvasNode, deferCover?: SaveAssetBufferOptions['deferCover']) {
   const { relativePath, target, timestampSec, nodeId, canvasId } = input;
   const owner = input.sourceProjectId ?? projectId;
   if (!access(owner) || !access(projectId)) throw new FrameError('asset_forbidden');
@@ -62,7 +63,7 @@ async function saveFrame(store: ProjectStore, projectId: string, input: z.infer<
   const suffix = target === 'time' ? `frame-${Number(actualTimeSec.toFixed(6))}s` : target + '-frame';
   const saved = await store.saveAssetBuffer(projectId, {
     filename: `${path.parse(relativePath).name.slice(0, 64)}-${suffix}.png`,
-    buffer, width, height, canvasId, kind: 'image', category: 'image', source: 'generated', mimeType: 'image/png',
+    buffer, width, height, canvasId, deferCover, kind: 'image', category: 'image', source: 'generated', mimeType: 'image/png',
     imageOrigin: { model: 'local:extracted-frame', mode: 'extracted-frame' },
     frameSource: { sourceProjectId: owner, sourceAssetId: source.id, sourceNodeId: node?.id, sourceTakeId: current?.takeId, target, actualTimeSec },
   });
@@ -117,17 +118,19 @@ export const extractFrameTool = {
     const initial = await store.getCanvas(projectId, args.canvasId);
     const canvasId = initial.id;
     const revision = initial.revision ?? computeCanvasRevision(initial);
-    if (args.createCanvasNode !== false && args.expectedRevision && args.expectedRevision !== revision) {
+    const createNode = args.createCanvasNode !== false;
+    if (createNode && args.expectedRevision && args.expectedRevision !== revision) {
       throw new CanvasRevisionConflictError(args.expectedRevision, revision);
     }
     const source = initial.nodes.find(n => n.id === nodeId);
     const asset = source?.data.outputAssets?.[0];
     if (nodeId && !asset) throw new FrameError('No ready local video on this node.');
     const location = videoRelativePath ?? asset!.relativePath;
+    let publishCover: (() => Promise<void>) | undefined;
     const result = await saveFrame(store, projectId, {
       ...args, canvasId, relativePath: location, sourceProjectId: asset?.sourceProjectId,
-    }, access, signal, source);
-    if (args.createCanvasNode === false) {
+    }, access, signal, source, createNode ? publish => { publishCover = publish; } : undefined);
+    if (!createNode) {
       notifyFrameSaved(projectId, canvasId);
       return result;
     }
@@ -148,6 +151,7 @@ export const extractFrameTool = {
       });
       committed?.(canvas);
       emitEvent({ type: 'canvas:updated', projectId, canvasId, payload: { canvas } });
+      await publishCover?.();
       return { ...result, createdNodeId: meta, canvasRevision: canvas.revision };
     } catch (error) {
       // A project metadata write can fail after the canvas already references the PNG.
