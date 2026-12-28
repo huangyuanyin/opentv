@@ -95,7 +95,7 @@ const publishedTools = {
   opentv_delete_node: ['nodeId', 'projectId'],
   opentv_disconnect_nodes: ['projectId'],
   opentv_doctor: [], opentv_export_project: ['projectId'],
-  opentv_extract_video_frame: ['canvasId', 'projectId', 'target'],
+  opentv_extract_video_frame: ['projectId', 'target'],
   opentv_extract_entities: ['projectId'],
   opentv_get_canvas: ['projectId'],
   opentv_get_job: ['jobId'],

@@ -108,6 +108,12 @@ test('embedded OpenDesign TV agent with loopback Link', { timeout: 45000 }, asyn
           arguments: JSON.stringify({ relativePath: 'assets/scripts/' + id + '.md', content: 'replacement' }),
         },
       })) }, 'tool_calls');
+    } else if (input === 'extract frame') {
+      send({ tool_calls: [{ id: 'frame', index: 0, type: 'function', function: {
+        name: 'opentv_extract_video_frame', arguments: JSON.stringify({
+          videoRelativePath: 'assets/videos/shot.mp4', target: 'time', timestampSec: 2.415, createCanvasNode: false,
+        }),
+      } }] }, 'tool_calls');
     } else if (input === 'direct build') {
       send({ tool_calls: [{ id: 'build', index: 0, type: 'function', function: {
         name: 'opentv_build_3d_sculta', arguments: JSON.stringify({ presetId: 'cyber-street-lamp' }),
@@ -551,6 +557,29 @@ test('embedded OpenDesign TV agent with loopback Link', { timeout: 45000 }, asyn
       assert.doesNotMatch(JSON.stringify(body), /notes.md/);
     }
     assert.equal((await post('messages?wait=1', { content: '用 /imagine 风格生成分镜' })).status, 200);
+  });
+
+  await t.test('local frame extraction runs in auto mode and waits for consent in step-by-step mode', async t => {
+    const { OPENTV_MCP_TOOL_MAP } = await import('../server/mcp/tools.ts');
+    const name = 'opentv_extract_video_frame';
+    const handler = t.mock.method(OPENTV_MCP_TOOL_MAP.get(name)!, 'handler', async () => ({}));
+    const rt = handle.agentRuntime;
+    for (const permissionMode of ['auto', 'on-request'] as const) {
+      const extra = await rt.createSession(project.id, { permissionMode, mode: 'canvas-only' });
+      const confirmation = permissionMode === 'on-request' && next('agent:confirm');
+      const turn = rt.sendMessage(project.id, extra.id, { content: 'extract frame' });
+      if (confirmation) {
+        const { payload } = await confirmation;
+        assert.equal(payload?.toolName, name);
+        assert.deepEqual(JSON.parse(String(payload?.detail)), {
+          filename: 'shot.mp4', target: 'time', timestampSec: 2.415, createCanvasNode: false,
+        });
+        await rt.approveAction(project.id, extra.id, String(payload?.requestId), 'deny');
+      }
+      const last = (await turn).messages.at(-1);
+      assert.equal(Boolean(last?.approvalDeclined), !!confirmation);
+      assert.equal(handler.mock.callCount(), 1);
+    }
   });
 
   await t.test('direct Sculta and preset builds wait for approval in auto mode', async t => {

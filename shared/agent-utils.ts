@@ -1,3 +1,4 @@
+import toolCopy from './agent-tool-copy.json' with { type: 'json' };
 import { imagineArtFailureMessage } from './imagineart-failure.ts';
 import type {
   AgentApproval,
@@ -238,6 +239,15 @@ export function classifyAgentTool(
         readOnly: true,
         healKey: 'opentv:list_models',
         summary: firstString(args.modality, args.query),
+      };
+    case 'opentv_extract_video_frame':
+      return {
+        category: 'canvas',
+        label: 'Extracted video frame',
+        readOnly: false,
+        healKey: 'opentv:extract_video_frame',
+        summary: firstString(args.label, args.nodeId, args.videoRelativePath),
+        nodeId: firstString(args.nodeId),
       };
     case 'opentv_list_assets':
       return {
@@ -1098,14 +1108,14 @@ function clipApprovalText(text: string, maxLen = 140): string {
   return `${normalized.slice(0, maxLen - 1)}…`;
 }
 
-function basenameOfApprovalPath(rawPath: string): string {
+export function basenameOfApprovalPath(rawPath: string): string {
   const clean = rawPath.trim().replace(/[\\/]+$/, '');
   const parts = clean.split(/[\\/]/).filter(Boolean);
   return parts.at(-1) || clean;
 }
 
 const INTERNAL_TOOL_NAME_RE =
-  /^(?:(?:mcp[_.:/-]+)?opentv(?:_session)?[_.:/-][a-z0-9_]+|batch_build_workflow|create_canvas_node|add_node|update_node|delete_node|connect_nodes|disconnect_nodes|import_asset|stage_update|create_canvas|instantiate_template|run_workflow|run_node|stitch_video|stitch_video_clips|write_canvas_file|extract_entities|create_story_entity|update_plan|export_project|cancel_job|build_3d_sculta|render_3d_views)$/i;
+  /^(?:(?:mcp[_.:/-]+)?opentv(?:_session)?[_.:/-][a-z0-9_]+|batch_build_workflow|create_canvas_node|add_node|update_node|delete_node|connect_nodes|disconnect_nodes|import_asset|extract_video_frame|stage_update|create_canvas|instantiate_template|run_workflow|run_node|stitch_video|stitch_video_clips|write_canvas_file|extract_entities|create_story_entity|update_plan|export_project|cancel_job|build_3d_sculta|render_3d_views)$/i;
 
 export function isInternalAgentToolName(value?: string): boolean {
   const trimmed = value?.trim();
@@ -1236,6 +1246,22 @@ export function describeAgentApproval(
         ? (isZh ? '将移除连线，保留两端的节点。' : 'Remove the connection and keep both nodes.')
         : (isZh ? '将在两个节点之间添加连线。' : 'Add a connection between the two nodes.'),
       target: firstString(parsed?.edgeId, pair),
+      technicalDetail,
+    };
+  }
+
+  if (normTool === 'opentv_extract_video_frame' || normTool === 'extract_video_frame') {
+    const copy = isZh ? toolCopy.extractFrame.zh : toolCopy.extractFrame.en;
+    const file = firstString(parsed?.videoRelativePath, parsed?.filename);
+    const source = nodeId ?? (file ? basenameOfApprovalPath(file) : nodeTitle);
+    const target = parsed?.target;
+    const frame = target === 'first' || target === 'last' ? copy[target]
+      : target === 'time' && Number.isFinite(parsed?.timestampSec)
+        ? copy.time.replace('{seconds}', String(parsed?.timestampSec)) : undefined;
+    return {
+      heading: copy.heading,
+      summary: parsed?.createCanvasNode === false ? copy.asset : copy.node,
+      target: [source, frame].filter(Boolean).join(' · ') || undefined,
       technicalDetail,
     };
   }
@@ -1510,40 +1536,7 @@ export const CANVAS_EDIT_DECLINED = 'Canvas edit was not approved. Retry and cli
 
 const TOOL_LABELS_ZH: Record<string, string> = {
   [CANVAS_EDIT_DECLINED]: '画布修改未获批准。请重试并点击「确认执行」。',
-  'Inspected canvas workflow': '检查画布工作流',
-  'Updated execution plan': '更新执行计划',
-  'Checked available AI models': '查看可用 AI 模型',
-  'Listed project assets': '列出项目素材',
-  'Listed studio projects': '查看项目列表',
-  'Listed project canvases': '查看画布列表',
-  'Browsed workflow templates': '浏览工作流模板',
-  'Created project': '创建项目',
-  'Inspected project details': '读取项目信息',
-  'Exported project archive': '导出项目包',
-  'Created canvas': '新建画布',
-  'Updated canvas node': '更新画布节点',
-  'Removed canvas node': '移除画布节点',
-  'Connected workflow nodes': '连接画布节点',
-  'Disconnected workflow nodes': '断开节点连线',
-  'Built canvas workflow': '搭建画布工作流',
-  'Generated node output': '生成节点素材',
-  'Run canvas workflow': '运行画布工作流',
-  'Generate node output': '生成节点输出',
-  'Executed canvas workflow': '执行画布工作流',
-  'Stitched final video': '合成最终视频',
-  'Extracted characters & story entities': '提取角色与场景设定',
-  'Applied workflow template': '应用工作流模板',
-  'Cancelled background job': '取消后台任务',
-  'Executed command': '执行本地命令',
-  'Created file': '新建文件',
-  'Updated project files': '修改项目文件',
-  'Deleted file': '删除文件',
-  'Listed directory': '列出目录文件',
-  'Read file': '读取文件',
-  'Searched workspace': '搜索工作区',
-  'Web tool': '联网查询',
-  'Wrote canvas file': '写入画布脚本',
-  'opentv write canvas file': '写入画布脚本',
+  ...toolCopy.labelsZh,
 };
 
 export function localizeAgentToolLabel(label: string, isZh: boolean): string {

@@ -1,19 +1,24 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { IconButton } from 'open-design-ui/icon-button';
 import RiPlayFill from 'open-design-ui/icons/play-fill';
 import { MediaThumbnail } from './MediaThumbnail';
 
-export function useInlineVideo(src: string, reviewing = false, initialTime = 0) {
+export function useInlineVideo(src: string, reviewing = false, initialTime = 0, onIdle?: (video: HTMLVideoElement) => void) {
+  const beforeRelease = useEffectEvent((video: HTMLVideoElement) => onIdle?.(video));
   const videoRef = useRef<HTMLVideoElement>(null);
   const [active, setActive] = useState('');
   const mounted = !!src && active === src;
   const resume = useRef(initialTime);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     resume.current = initialTime;
-    setActive('');
+    setActive(initialTime ? src : '');
   }, [src, initialTime]);
+
+  useLayoutEffect(() => {
+    if (mounted && videoRef.current && resume.current) videoRef.current.currentTime = resume.current;
+  }, [mounted, src]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -26,6 +31,7 @@ export function useInlineVideo(src: string, reviewing = false, initialTime = 0) 
         // Keep a selected cut readable during a long pause. Deselection restarts idle cleanup.
         if (reviewing && video.textTracks[0]?.activeCues?.length) return;
         if (video.paused) {
+          beforeRelease(video);
           resume.current = video.ended ? 0 : video.currentTime;
           setActive('');
         }
@@ -52,8 +58,6 @@ export function useInlineVideo(src: string, reviewing = false, initialTime = 0) 
     if (!videoRef.current) {
       // Keep play() within the user gesture and allow the first scrub to seek.
       flushSync(() => setActive(src));
-      const video = videoRef.current as HTMLVideoElement | null;
-      if (video && resume.current) video.currentTime = resume.current;
     }
     return videoRef.current;
   }

@@ -23,7 +23,7 @@ import { TurnSummary } from './turn-summary.ts';
 import { resolvePiTransport, selectAgentModel } from './pi-models.ts';
 import { requiresConfirmation } from './turn-policy.ts';
 import type { ProviderAdapterCallbacks } from './adapters.ts';
-import { classifyAgentTool, normalizeOpenTvToolName } from '../../shared/agent-utils.ts';
+import { basenameOfApprovalPath, classifyAgentTool, normalizeOpenTvToolName } from '../../shared/agent-utils.ts';
 import { createOpenTvAgentTools } from './pi-tools.ts';
 import { isConflictBlockedTool } from './turn-guard.ts';
 
@@ -106,10 +106,16 @@ function resources(
     const approved = await ctx.confirm({
       toolName, title,
       ...(paid && { charge: { args: input, callId: toolCallId, explicit } }),
-      detail: toolName === 'opentv_run_workflow'
-        ? JSON.stringify({ all: input.all, nodeIds: input.nodeIds })
-        : (typeof input.nodeId === 'string' ? 'Node ' + input.nodeId.slice(0, 80) + ' · ' : '') +
-          (Array.isArray(input.nodeIds) ? input.nodeIds.length + ' nodes · ' : '') + tool.description,
+      detail: toolName === 'opentv_extract_video_frame'
+        ? JSON.stringify({
+            nodeId: input.nodeId,
+            filename: typeof input.videoRelativePath === 'string' ? basenameOfApprovalPath(input.videoRelativePath) : undefined,
+            target: input.target, timestampSec: input.timestampSec, createCanvasNode: input.createCanvasNode,
+          })
+        : toolName === 'opentv_run_workflow'
+          ? JSON.stringify({ all: input.all, nodeIds: input.nodeIds })
+          : (typeof input.nodeId === 'string' ? 'Node ' + input.nodeId.slice(0, 80) + ' · ' : '') +
+            (Array.isArray(input.nodeIds) ? input.nodeIds.length + ' nodes · ' : '') + tool.description,
     });
     if (!approved) return deny();
   };

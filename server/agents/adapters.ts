@@ -244,7 +244,7 @@ function buildToolEventFromClassified(
 
 // Only canvas edits in the bound project. Execution and project management stay outside this flow.
 const codexCanvasEdits = new Set([
-  'opentv_create_canvas', 'opentv_instantiate_template',
+  'opentv_create_canvas', 'opentv_instantiate_template', 'opentv_extract_video_frame',
   'opentv_batch_build_workflow', 'opentv_add_node', 'opentv_update_node', 'opentv_delete_node',
   'opentv_connect_nodes', 'opentv_disconnect_nodes', 'opentv_import_asset', 'opentv_stage_update',
 ]);

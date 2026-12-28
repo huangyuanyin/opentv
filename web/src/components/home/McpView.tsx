@@ -1,3 +1,4 @@
+import { mcpAssetToolsZh } from '../../i18n/mcp-session';
 import { mcpConfigPreview } from '../../utils/mcpConfigPreview';
 import { BRAND, MAC_APP_NAME } from '@shared/brand';
 import { useScopedTimeout } from '../common/useScopedTimeout';
@@ -135,18 +136,7 @@ const TOOL_ZH_SUMMARY: Record<string, { summary: string; keywords: string }> = {
     summary: '查询当前可用的图像、视频、音频与文本模型（含成本与参考图能力）。',
     keywords: '模型 列表 价格 成本 生图 生视频 h3 happywan',
   },
-  opentv_list_assets: {
-    summary: '列出项目内已生成或导入的图片、视频、音频、脚本与 3D 资产。',
-    keywords: '素材 资产 列表 媒体 文件',
-  },
-  opentv_import_asset: {
-    summary: '一步导入本地图片、视频、音频、字幕或脚本文件并登记为项目素材。',
-    keywords: '导入 本地 文件 素材 图片 视频 音频 字幕',
-  },
-  opentv_inspect_media: {
-    summary: '用 FFprobe 验收媒体文件的时长、分辨率、帧率、音轨与编码质量。',
-    keywords: '媒体 验收 检测 信息 分辨率 时长 ffprobe',
-  },
+  ...mcpAssetToolsZh,
   opentv_stitch_video: {
     summary: '调用本地 FFmpeg 将多段镜头视频、配音、BGM 与 SRT 字幕合成为成品 MP4。',
     keywords: '合成 拼接 剪辑 导出 成片 mp4 字幕 配音 ffmpeg',

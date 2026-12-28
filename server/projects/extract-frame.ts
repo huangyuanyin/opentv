@@ -94,7 +94,7 @@ export function registerFrameRoute(api: Hono, store: ProjectStore, allowed: (c: 
 }
 
 const inputShape = {
-  ...selection, label: z.string().optional(), projectId: id, canvasId: id, nodeId: id.optional(), videoRelativePath: id.optional(),
+  ...selection, label: z.string().optional(), projectId: id, canvasId: id.optional(), nodeId: id.optional(), videoRelativePath: id.optional(),
   createCanvasNode: z.boolean().optional(), expectedRevision: id.optional(),
 };
 
@@ -106,9 +106,10 @@ export const extractFrameTool = {
   description: 'Extract a local video frame as PNG. Supply either nodeId or videoRelativePath. For time, supply timestampSec. Creates an image node by default.',
   inputShape,
   async run(args: ExtractFrameArgs, store: ProjectStore, access: ProjectAccess, signal?: AbortSignal, committed?: (canvas: CanvasDocument) => void) {
-    const { projectId, canvasId, nodeId, videoRelativePath, target } = args;
+    const { projectId, nodeId, videoRelativePath, target } = args;
     if (!!nodeId === !!videoRelativePath) throw new FrameError('Specify either nodeId or videoRelativePath.');
-    const initial = await store.getCanvas(projectId, canvasId);
+    const initial = await store.getCanvas(projectId, args.canvasId);
+    const canvasId = initial.id;
     const revision = initial.revision ?? computeCanvasRevision(initial);
     if (args.createCanvasNode !== false && args.expectedRevision && args.expectedRevision !== revision) {
       throw new CanvasRevisionConflictError(args.expectedRevision, revision);
@@ -118,7 +119,7 @@ export const extractFrameTool = {
     if (nodeId && !asset) throw new FrameError('No ready local video on this node.');
     const location = videoRelativePath ?? asset!.relativePath;
     const result = await saveFrame(store, projectId, {
-      ...args, relativePath: location, sourceProjectId: asset?.sourceProjectId,
+      ...args, canvasId, relativePath: location, sourceProjectId: asset?.sourceProjectId,
     }, access, signal, source);
     if (args.createCanvasNode === false) return result;
     const suffix = target === 'time' ? frameTime(result.actualTimeSec) : target === 'last' ? 'Last Frame' : 'First Frame';
@@ -130,6 +131,6 @@ export const extractFrameTool = {
     }, { expectedRevision: revision });
     committed?.(canvas);
     emitEvent({ type: 'canvas:updated', projectId, canvasId, payload: { canvas } });
-    return { ...result, createdNodeId: meta };
+    return { ...result, createdNodeId: meta, canvasRevision: canvas.revision };
   },
 };

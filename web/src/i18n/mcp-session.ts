@@ -21,3 +21,22 @@ export const mcpEn = {
   httpSession: `Copied HTTP settings expire when ${BRAND.displayName} restarts. Copy them again or use Managed Stdio to reconnect automatically.`,
   httpAvailability: `Keep ${BRAND.displayName} open to use HTTP.`,
 };
+
+export const mcpAssetToolsZh = {
+  opentv_list_assets: {
+    summary: '列出项目内已生成或导入的图片、视频、音频、脚本与 3D 资产。',
+    keywords: '素材 资产 列表 媒体 文件',
+  },
+  opentv_extract_video_frame: {
+    summary: '从本地视频截取首帧、尾帧或指定时间的画面，保存为 PNG，默认创建图片节点。',
+    keywords: '视频 截帧 首帧 尾帧 当前帧 图片 PNG',
+  },
+  opentv_import_asset: {
+    summary: '一步导入本地图片、视频、音频、字幕或脚本文件并登记为项目素材。',
+    keywords: '导入 本地 文件 素材 图片 视频 音频 字幕',
+  },
+  opentv_inspect_media: {
+    summary: '用 FFprobe 验收媒体文件的时长、分辨率、帧率、音轨与编码质量。',
+    keywords: '媒体 验收 检测 信息 分辨率 时长 ffprobe',
+  },
+};

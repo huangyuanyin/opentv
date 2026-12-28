@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { PNG } from 'pngjs';
+import { TurnGuard } from '../server/agents/turn-guard.ts';
+import type { AgentCanvasReceipt } from '../shared/types.ts';
 import { runCommand } from '../server/child-processes.ts';
 import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
 import { extractVideoFrame } from '../server/media/extract-frame.ts';
@@ -127,7 +129,7 @@ test('video frames preserve presentation time, ownership and the original pixels
     assert.ok(Math.abs(last.actualTimeSec - 89 / 30) < 1e-8);
     assert.equal((await store.getCanvas(projectId, canvas.id)).nodes.length, 1);
     const call = (extra: object) => callOpenTvMcpTool('opentv_extract_video_frame',
-      { projectId, canvasId: canvas.id, target: 'last', ...extra }, { projectStore: store, providers, executor });
+      { projectId, target: 'last', ...extra }, { projectStore: store, providers, executor });
     assert.ok((await call({ nodeId: node.id, videoRelativePath: video.relativePath })).isError);
     assert.ok((await call({})).isError);
     assert.ok((await call({ nodeId: node.id, target: 'invalid' })).isError);
@@ -183,6 +185,38 @@ test('video frames preserve presentation time, ownership and the original pixels
       status: 'completed', outputAssets: [{ ...remote, url: 'https://files.tapnow.art/other.mp4' }] } });
     assert.deepEqual(await cachedNodes(), [placeholder.node.id]);
     assert.ok(!(await templateCall()).isError);
+
+    const { node: next } = await store.addNode(projectId, canvas.id, { type: 'video', data: { label: 'Next' } });
+    await store.createCanvas(projectId, { name: 'Other tab' });
+    const ambiguous = await call({ nodeId: node.id });
+    assert.ok(ambiguous.isError);
+    assert.match(ambiguous.content[0].text, /Specify canvasId/);
+    const assetOnly = await call({ canvasId: canvas.id, nodeId: node.id, createCanvasNode: false });
+    assert.ok(!assetOnly.isError);
+    assert.equal(assetOnly.structuredContent?.canvasRevision, undefined);
+
+    const before = await store.getCanvas(projectId, canvas.id);
+    const receipts: AgentCanvasReceipt[] = [];
+    const turn = new TurnGuard({
+      projectId, canvasId: canvas.id, revision: before.revision!, mode: 'canvas-only',
+      selectedNodeIds: [], initialNodeIds: before.nodes.map(n => n.id), requiredProviderIds: {},
+    }, 'frame-continuation', undefined, receipt => receipts.push(receipt));
+    const edit = async (tool: string, args: object) => {
+      const response = await callOpenTvMcpTool(tool, { projectId, ...args }, { projectStore: store, providers, executor, turn });
+      assert.ok(!response.isError, JSON.stringify(response.content));
+      return response.structuredContent!;
+    };
+    const frame = await edit('opentv_extract_video_frame', { nodeId: node.id, target: 'last' });
+    const saved = await store.getCanvas(projectId, canvas.id);
+    assert.equal(frame.canvasRevision, saved.revision);
+    assert.equal(turn.binding.revision, saved.revision);
+    assert.deepEqual(receipts[0].changes?.added, [frame.createdNodeId]);
+    assert.equal(receipts[0].revision, saved.revision);
+    await edit('opentv_connect_nodes', { source: frame.createdNodeId, target: next.id, targetHandle: 'first_frame' });
+    await edit('opentv_update_node', { nodeId: next.id, label: 'Continuation' });
+    const final = await store.getCanvas(projectId, canvas.id);
+    assert.ok(final.edges.some(e => e.source === frame.createdNodeId && e.target === next.id && e.targetHandle === 'first_frame'));
+    assert.equal(final.nodes.find(n => n.id === next.id)?.data.label, 'Continuation');
   } finally {
     await handle.close();
   }
@@ -207,4 +241,72 @@ test('variable frame intervals, single-frame clips, cancellation and unreadable 
   await assert.rejects(extractVideoFrame({ videoPath, target: 'last', signal: AbortSignal.abort() }));
   await writeFile(single, 'broken');
   await assert.rejects(extractVideoFrame({ videoPath: single, target: 'last' }));
+});
+
+test('WebM captures use the displayed mediaTime despite Opus preroll or a shifted start', async t => {
+  const { ffmpeg, ffprobe } = await resolveMediaBinaries();
+  if (!ffmpeg || !ffprobe) return t.skip('FFmpeg tools unavailable');
+  const dir = await mkdtemp(join(tmpdir(), 'opentv-webm-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const encoders = (await runCommand(ffmpeg, ['-hide_banner', '-encoders'])).stdout;
+  if (!encoders.includes('libvpx-vp9') || !encoders.includes('libopus')) return t.skip('WebM encoders unavailable');
+  for (const name of ['preroll', 'shifted']) {
+    const videoPath = join(dir, name + '.webm');
+    const offset = name === 'preroll'
+      ? ['-itsoffset', '-0.007', '-f', 'lavfi', '-i', 'anullsrc=d=2', '-c:a', 'libopus', '-avoid_negative_ts', 'disabled']
+      : ['-output_ts_offset', '0.407'];
+    await runCommand(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i',
+      'nullsrc=s=64x64:r=25:d=2,geq=lum=30+3*N:cb=128:cr=128', ...offset,
+      '-c:v', 'libvpx-vp9', '-lossless', '1', '-speed', '8', '-g', '10', videoPath]);
+    const { stdout } = await runCommand(ffmpeg, ['-v', 'error', '-i', videoPath, '-an',
+      '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'], { encoding: 'buffer' });
+    const size = 64 * 64 * 4;
+    const index = name === 'preroll' ? 35 : 25;
+    const timestampSec = name === 'preroll' ? 1.4 : 1.407;
+    const frame = await extractVideoFrame({ videoPath, target: 'time', timestampSec });
+    assert.ok(Math.abs(frame.actualTimeSec - timestampSec) < 1e-6, name);
+    assert.ok(PNG.sync.read(frame.buffer).data.equals(stdout.subarray(index * size, (index + 1) * size)), name);
+  }
+});
+
+test('a packet cutoff must not skip a reordered frame in a long GOP', async t => {
+  const { ffmpeg, ffprobe } = await resolveMediaBinaries();
+  if (!ffmpeg || !ffprobe) return t.skip('FFmpeg tools unavailable');
+  const dir = await mkdtemp(join(tmpdir(), 'opentv-frame-cutoff-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const videoPath = join(dir, 'reordered.mp4');
+  await runCommand(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=30:d=12',
+    '-c:v', 'libx264', '-g', '360', '-sc_threshold', '0', '-bf', '3', '-b_strategy', '0', videoPath]);
+  for (const index of [255, 256, 300]) {
+    const frame = await extractVideoFrame({ videoPath, target: 'time', timestampSec: index / 30 + 0.005 });
+    assert.ok(Math.abs(frame.actualTimeSec - index / 30) < 1e-6);
+  }
+});
+
+test('last frame and held frames in a 50-minute 60 fps Matroska recording without stream duration', async t => {
+  const { ffmpeg, ffprobe } = await resolveMediaBinaries();
+  if (!ffmpeg || !ffprobe) return t.skip('FFmpeg tools unavailable');
+  const dir = await mkdtemp(join(tmpdir(), 'opentv-long-frame-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const second = join(dir, 'second.mp4');
+  const videoPath = join(dir, 'long.mkv');
+  await runCommand(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'nullsrc=s=32x32:r=60:d=1,geq=lum=30+3*N:cb=128:cr=128',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', second]);
+  await runCommand(ffmpeg, ['-v', 'error', '-stream_loop', '2999', '-i', second, '-c', 'copy', videoPath]);
+  const { stdout } = await runCommand(ffmpeg, ['-v', 'error', '-sseof', '-1', '-i', videoPath,
+    '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'], { encoding: 'buffer' });
+  const last = await extractVideoFrame({ videoPath, target: 'last' });
+  assert.ok(Math.abs(last.actualTimeSec - (3000 - 1 / 60)) < 0.001, String(last.actualTimeSec));
+  assert.ok(PNG.sync.read(last.buffer).data.equals(stdout.subarray(-32 * 32 * 4)));
+  const live = join(dir, 'live.mkv');
+  await runCommand(ffmpeg, ['-v', 'error', '-i', videoPath, '-c', 'copy', '-live', '1', live]);
+  assert.deepEqual(await extractVideoFrame({ videoPath: live, target: 'last' }), last);
+
+  const gap = join(dir, 'gap.mkv');
+  await runCommand(ffmpeg, ['-v', 'error', '-i', videoPath, '-c', 'copy',
+    '-bsf:v', 'setts=ts=TS+3000*gte(N\\,30)', gap]);
+  const held = await extractVideoFrame({ videoPath: gap, target: 'time', timestampSec: 0.75 });
+  assert.equal(held.actualTimeSec, 0.483);
+  assert.deepEqual(held, await extractVideoFrame({ videoPath, target: 'time', timestampSec: 0.483 }));
+  assert.equal((await extractVideoFrame({ videoPath: gap, target: 'time', timestampSec: 3.5 })).actualTimeSec, 3.5);
 });

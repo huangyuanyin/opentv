@@ -7,6 +7,7 @@ import Loader from 'open-design-ui/icons/loader-4-line';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Button } from 'open-design-ui/button';
 import { isTemplateMedia } from '@shared/media-refs';
+import type { CanvasNodeData } from '@shared/types';
 import { frameTime } from '@shared/extracted-frame';
 import { animateSpinner } from '@/utils/animateSpinner';
 import { canvasKey, currentWorkflowContext, useAppStore } from '@/store/useAppStore';
@@ -42,13 +43,30 @@ export function useFrameTime(ref: RefObject<HTMLVideoElement | null>, version: s
   return clock;
 }
 
+// Drawing directly keeps cross-origin previews visible without reading their pixels.
+function drawPausedFrame(canvas: HTMLCanvasElement | null, video: HTMLVideoElement) {
+  if (!canvas || !video.currentTime || video.seeking || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return false;
+  const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  return true;
+}
+
 export function useNodeFramePlayer(id: string, version: string | undefined, url: string) {
   const flow = useStoreApi();
   const { store } = currentWorkflowContext();
   const key = useAppStore(s => frameKey(s, id));
   const previous = players.get(store)?.get(key);
   const resume = previous && previous.version === version ? previous.resume : 0;
-  const player = useInlineVideo(url, false, resume);
+  const posterRef = useRef<HTMLCanvasElement>(null);
+  const [hasPoster, setHasPoster] = useState(false);
+  useLayoutEffect(() => setHasPoster(false), [url, version]);
+  const player = useInlineVideo(url, false, resume, video => {
+    setHasPoster(drawPausedFrame(posterRef.current, video));
+  });
   const clock = useFrameTime(player.videoRef, version, player.mounted, resume);
   useLayoutEffect(() => {
     const map = players.get(store) ?? new Map<string, Clock>();
@@ -69,23 +87,24 @@ export function useNodeFramePlayer(id: string, version: string | undefined, url:
       else map.delete(key);
     };
   }, [clock, key, id, version, flow, store, resume]);
-  return { ...player, resume };
+  return { ...player, resume, posterRef, hasPoster };
 }
 
 interface Props {
   id: string;
   trigger: FrameTrigger;
+  nodeData?: CanvasNodeData;
   close?: () => void;
   preview?: { key: string; version: string; clock: RefObject<Clock['time']> };
 }
 
 const actions = ['current', 'last', 'last_continue_video', 'first'] as const;
 
-export function FrameControls({ id, trigger, close, preview }: Props) {
+export function FrameControls({ id, trigger, nodeData, close, preview }: Props) {
   const t = useI18n().extractFrame;
   const key = useAppStore(s => frameKey(s, id));
   const busy = useAppStore(s => s.extractingFrames?.has(key));
-  const data = useAppStore(s => s.getActiveCanvas()?.nodes.find(n => n.id === id)?.data);
+  const data = useAppStore(s => nodeData ?? s.getActiveCanvas()?.nodes.find(n => n.id === id)?.data);
   const { store } = currentWorkflowContext();
   const version = frameVersion(data);
   const asset = data?.outputAssets?.[0];

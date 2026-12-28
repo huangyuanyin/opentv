@@ -29,7 +29,7 @@ const executionOrExport = new Set([
 // Confirmation is static per tool. A batch may replace the entire graph.
 const confirmTools = new Set([
   'opentv_run_node', 'opentv_run_workflow', 'opentv_cancel_job', 'opentv_stitch_video',
-  'opentv_export_project', 'opentv_extract_entities', 'opentv_batch_build_workflow',
+  'opentv_export_project', 'opentv_extract_entities', 'opentv_batch_build_workflow', 'opentv_extract_video_frame',
   'opentv_build_3d_sculta', 'opentv_render_3d_views', 'opentv_stage_update',
 ]);
 
@@ -278,6 +278,7 @@ async function toResult(
   };
   if (payload.isError) return { ...result, isError: true };
   if (canvasWrites.has(name) || (name === 'opentv_import_asset' && data.node)
+    || (name === 'opentv_extract_video_frame' && data.createdNodeId)
     || (name === 'opentv_extract_entities' && Array.isArray(data.createdNodes) && data.createdNodes.length)) {
     result.canvasChanged = true;
   }

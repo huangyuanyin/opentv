@@ -33,58 +33,72 @@ export async function extractVideoFrame({ videoPath, target, timestampSec, signa
     if (stderr.trim()) throw new FrameError('extract_frame_failed');
     return JSON.parse(stdout);
   };
-  const { streams, format } = await probe(['-show_entries', 'stream=time_base,start_time,duration:format=start_time']);
+  const { streams, format } = await probe([
+    '-show_entries', 'stream=time_base,start_time,duration,has_b_frames:format=format_name,start_time,duration',
+  ]);
   const stream = streams?.[0];
   const [num, den] = String(stream?.time_base).split('/').map(Number);
   const tick = num / den;
   if (!Number.isFinite(tick) || tick <= 0) throw new FrameError('extract_frame_failed');
-  const origin = Number(format?.start_time) || 0;
+  const fileStart = Number(format?.start_time) || 0;
+  // WebM mediaTime uses the cluster timeline. Audio preroll and a shifted
+  // first cluster both affect FFmpeg's seek origin, not the browser clock.
+  const matroska = format?.format_name?.split(',').includes('matroska');
+  const origin = matroska ? 0 : fileStart;
   const start = Number(stream.start_time) || 0;
-  const end = start + Number(stream.duration);
   const time = target === 'time' ? Math.max(0, timestampSec!) + origin : undefined;
   const first = target === 'first' || (time !== undefined && time <= start);
-  const limit = first ? start : Math.min(time ?? Infinity, Number.isFinite(end) ? end : Infinity);
+  // Matroska often only declares a segment duration. Use it to seek near
+  // the tail, never to infer the last picture (audio may run longer).
+  const hint = Number(stream.duration) > 0 ? start + Number(stream.duration) : origin + Number(format?.duration);
+  const end = hint > start ? hint : Infinity;
+  const limit = first ? start : Math.min(time ?? Infinity, end);
 
-  // Seek only to reduce decoding. Pick the last presentation timestamp at or
-  // before the request, including for VFR. Never seek relative to audio EOF.
-  async function timestamps(from?: number, throughEnd = false): Promise<number[]> {
-    const until = first ? '+#32' : !throughEnd && time !== undefined && time < (Number.isFinite(end) ? end : Infinity)
-      ? String(time + 1) : '';
-    const range = from !== undefined || until ? ['-read_intervals', `${from ?? ''}%${until}`] : [];
-    const { frames } = await probe([...range, '-show_frames', '-show_entries', 'frame=best_effort_timestamp']);
-    // Keep untimed frames in display order so a missing final PTS cannot promote the preceding frame.
-    const pts: number[] = frames.map((f: { best_effort_timestamp?: number }) => f.best_effort_timestamp ?? NaN);
-    // Packet order can differ from display order. A future reference packet
-    // may end the interval before an earlier B-frame has been decoded.
-    const last = pts[pts.length - 1];
-    if (!first && until && time !== undefined && (!Number.isSafeInteger(last) || last * tick < time)) {
-      return timestamps(from, true);
+  // Bound probes by video packets, not elapsed time: a held frame may span a long gap.
+  async function probeTimestamp(from?: number) {
+    for (let count = first ? 32 : 256; count <= 32_768; count *= 2) {
+      const result = await probe(['-read_intervals', `${from ?? ''}%+#${count}`, '-count_packets',
+        '-show_frames', '-show_entries', 'stream=nb_read_packets:frame=best_effort_timestamp']);
+      const pts: number[] = result.frames.map((f: { best_effort_timestamp?: number }) => f.best_effort_timestamp ?? NaN);
+      if (first) return pts[0];
+      const eof = Number(result.streams[0]?.nb_read_packets ?? 0) < count;
+      if (time !== undefined) {
+        // Ignore the decoder's reorder buffer at a packet cutoff. Browser mediaTime is precise to 1 µs.
+        const next = pts.findIndex(p => p * tick >= time + 1e-6);
+        if (next >= 0 && (eof || next < pts.length - (stream.has_b_frames ?? 0))) return pts[next - 1];
+      }
+      if (eof) return pts.at(-1);
     }
-    return pts;
+    throw new FrameError('extract_frame_failed');
   }
-  const from = Number.isFinite(limit) && limit - start > 1 ? limit - 1 : undefined;
-  const pick = (pts: number[]) => {
-    if (first) return pts[0];
-    if (time === undefined) return pts.at(-1);
-    // Browser frame callbacks report mediaTime at microsecond precision.
-    const next = pts.findIndex(p => p * tick >= time + 1e-6);
-    return next < 0 ? pts.at(-1) : pts[next - 1];
-  };
-  let pts = pick(await timestamps(from));
-  if (!Number.isSafeInteger(pts) && from !== undefined) pts = pick(await timestamps());
+  async function selectTimestamp() {
+    if (!Number.isFinite(limit)) {
+      // Live Matroska files may omit both durations. A backward seek beyond
+      // EOF lands on the last keyframe. FFprobe uses microseconds internally.
+      const tail = matroska ? Math.floor(Number.MAX_SAFE_INTEGER / 1e6) : undefined;
+      return probeTimestamp(tail);
+    }
+    for (let span = 1; ; span *= 2) {
+      const from = limit - start > span ? limit - span : undefined;
+      const pts = await probeTimestamp(from);
+      if (Number.isSafeInteger(pts) || from === undefined) return pts;
+    }
+  }
+  const pts = await selectTimestamp();
   if (pts === undefined || !Number.isSafeInteger(pts)) throw new FrameError('extract_frame_failed');
   const actualTimeSec = Math.max(0, pts * tick - origin);
+  const seekTime = pts * tick - fileStart - 0.25;
   // Match integer stream ticks, so the encoded PNG and reported PTS cannot drift.
   async function render(seek: boolean) {
     const { stdout } = await runCommand(ffmpeg!, [
       '-nostdin', '-xerror', ...inputs, '-copyts',
-      ...(seek ? ['-ss', String(actualTimeSec - 0.25)] : []),
+      ...(seek ? ['-ss', String(seekTime)] : []),
       '-i', videoPath, '-map', '0:V:0', '-an', '-vf', `select='eq(pts,${pts})'`,
       '-frames:v', '1', '-fps_mode', 'passthrough', '-f', 'image2pipe', '-c:v', 'png', 'pipe:1',
     ], { ...options, encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 });
     return stdout;
   }
-  const seek = actualTimeSec > 0.25;
+  const seek = seekTime > 0;
   let buffer = await render(seek);
   if (!buffer.length && seek) buffer = await render(false);
   const dims = probeImageBufferDimensions(buffer);

@@ -1,0 +1,57 @@
+{
+  "labelsZh": {
+    "Inspected canvas workflow": "检查画布工作流",
+    "Updated execution plan": "更新执行计划",
+    "Checked available AI models": "查看可用 AI 模型",
+    "Extracted video frame": "截取视频帧",
+    "Listed project assets": "列出项目素材",
+    "Listed studio projects": "查看项目列表",
+    "Listed project canvases": "查看画布列表",
+    "Browsed workflow templates": "浏览工作流模板",
+    "Created project": "创建项目",
+    "Inspected project details": "读取项目信息",
+    "Exported project archive": "导出项目包",
+    "Created canvas": "新建画布",
+    "Updated canvas node": "更新画布节点",
+    "Removed canvas node": "移除画布节点",
+    "Connected workflow nodes": "连接画布节点",
+    "Disconnected workflow nodes": "断开节点连线",
+    "Built canvas workflow": "搭建画布工作流",
+    "Generated node output": "生成节点素材",
+    "Run canvas workflow": "运行画布工作流",
+    "Generate node output": "生成节点输出",
+    "Executed canvas workflow": "执行画布工作流",
+    "Stitched final video": "合成最终视频",
+    "Extracted characters & story entities": "提取角色与场景设定",
+    "Applied workflow template": "应用工作流模板",
+    "Cancelled background job": "取消后台任务",
+    "Executed command": "执行本地命令",
+    "Created file": "新建文件",
+    "Updated project files": "修改项目文件",
+    "Deleted file": "删除文件",
+    "Listed directory": "列出目录文件",
+    "Read file": "读取文件",
+    "Searched workspace": "搜索工作区",
+    "Web tool": "联网查询",
+    "Wrote canvas file": "写入画布脚本",
+    "opentv write canvas file": "写入画布脚本"
+  },
+  "extractFrame": {
+    "zh": {
+      "heading": "截取视频帧",
+      "first": "首帧",
+      "last": "尾帧",
+      "time": "{seconds} 秒",
+      "asset": "将视频帧保存为项目中的 PNG 图片。",
+      "node": "将视频帧保存为 PNG 图片，并在画布上创建图片节点。"
+    },
+    "en": {
+      "heading": "Extract video frame",
+      "first": "First frame",
+      "last": "Last frame",
+      "time": "{seconds} s",
+      "asset": "Save the frame as a PNG in this project.",
+      "node": "Save the frame as a PNG and add an image node to the canvas."
+    }
+  }
+}

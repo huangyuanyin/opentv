@@ -1,3 +1,4 @@
+import type { CanvasNodeData } from '@shared/types';
 import { FrameControls } from '../FrameControls';
 import { NodeToolbar, useStore } from '@xyflow/react';
 import RiDeleteBinLine from 'open-design-ui/icons/delete-bin-line';
@@ -18,7 +19,7 @@ interface NodeActionsProps {
   hovered: boolean;
   runDisabledReason?: string;
   onPreview?: () => void;
-  video?: boolean;
+  video?: CanvasNodeData;
   onExpand?: () => void;
 }
 
@@ -91,7 +92,7 @@ export function NodeActions({ id, busy, queued = false, hovered, runDisabledReas
       onClick={e => e.stopPropagation()}
       onDoubleClick={e => e.stopPropagation()}
     >
-      {video && <FrameControls id={id} trigger="node_actions" />}
+      {video && <FrameControls id={id} nodeData={video} trigger="node_actions" />}
       {actions.map(({ label, title, icon: Icon, click, disabled }) => (
         <IconButton key={label} type="button" size="xs" variant="ghost"
           title={title ?? label} aria-label={label} icon={<Icon size={15} aria-hidden="true" />}

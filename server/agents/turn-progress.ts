@@ -82,7 +82,7 @@ function stageFor(name: string, node: Data): string | undefined {
   switch (name) {
     case 'create_canvas_node': case 'update_canvas_node': case 'create_story_entity': case 'write_canvas_file':
     case 'add_node': case 'update_node': case 'delete_node': case 'connect_nodes':
-    case 'disconnect_nodes': case 'batch_build_workflow': case 'import_asset':
+    case 'disconnect_nodes': case 'batch_build_workflow': case 'import_asset': case 'extract_video_frame':
     case 'extract_entities': case 'instantiate_template': return 'editing';
     case 'run_node': return node.type === 'editor' ? 'assembly' : 'generation';
     case 'run_workflow': return 'generation';

@@ -1,3 +1,9 @@
+.otv-frame-poster:not([hidden]) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 .otv-frame-anchor { position: relative; display: flex; }
 .otv-frame-menu,
 .otv-frame-notice {
