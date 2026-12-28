@@ -22,7 +22,7 @@ import { membershipRoutes } from './tv-membership.ts';
 import { rechargeRoutes } from './recharge.ts';
 import { desktopPolicy, desktopConsentChanged, desktopFailure } from './desktop-diagnostics.ts';
 import { createVoiceHttpServer, mountLazyVoice } from './lazy-voice.ts';
-import { fileTranscriptionRoutes } from './file-transcription.ts'; import { registerGridSplitRoutes } from './projects/grid-split-route.ts';
+import { fileTranscriptionRoutes } from './file-transcription.ts'; import { registerAssetTransforms } from './projects/asset-transforms.ts';
 import { goPricing } from './go-pricing.ts';
 import { getOpenTvPricingConfig } from './pricing-cms.ts';
 import { catalogQuery } from './providers/catalog-query.ts';
@@ -1084,11 +1084,11 @@ export async function createServer(
         }
       }
     }
+    const cachedTemplateVideos = new Set<string>();
     const mediaHealth = await inspectCanvasMediaHealth(store, project, canvas, {
-      signal: c.req.raw.signal,
-      assets,
+      signal: c.req.raw.signal, assets, cachedTemplateVideos,
     });
-    return c.json({ mediaHealth }, 200, { 'Cache-Control': 'no-store' });
+    return c.json({ mediaHealth, cachedTemplateVideos: [...cachedTemplateVideos] }, 200, { 'Cache-Control': 'no-store' });
   });
 
   api.put('/projects/:id/canvases/:cid', async (c) => {
@@ -1655,7 +1655,7 @@ export async function createServer(
       id => canReadProject(c, id),
     );
     return c.json(result);
-  }); registerGridSplitRoutes(api, { projectStore: store, canReadProject });
+  }); registerAssetTransforms(api, store, canReadProject);
 
   api.post('/projects/:id/canvases/:cid/run', async (c) => {
     const projectId = c.req.param('id');

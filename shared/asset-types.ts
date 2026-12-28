@@ -37,6 +37,14 @@ export interface AssetRef {
     providerId?: string;
     mode: 'text-to-image' | 'image-to-image' | 'upscale' | 'extracted-frame';
   };
+  frameSource?: {
+    sourceProjectId: string;
+    sourceAssetId: string;
+    sourceNodeId?: string;
+    sourceTakeId?: string;
+    target: 'first' | 'last' | 'time';
+    actualTimeSec: number;
+  };
   id: string;
   relativePath: string;
   /** Older canvases may reference files owned by another project. */

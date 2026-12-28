@@ -4,16 +4,16 @@ import { IconButton } from 'open-design-ui/icon-button';
 import RiPlayFill from 'open-design-ui/icons/play-fill';
 import { MediaThumbnail } from './MediaThumbnail';
 
-export function useInlineVideo(src: string, reviewing = false) {
+export function useInlineVideo(src: string, reviewing = false, initialTime = 0) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [active, setActive] = useState('');
   const mounted = !!src && active === src;
-  const resume = useRef(0);
+  const resume = useRef(initialTime);
 
   useEffect(() => {
-    resume.current = 0;
+    resume.current = initialTime;
     setActive('');
-  }, [src]);
+  }, [src, initialTime]);
 
   useEffect(() => {
     const video = videoRef.current;

@@ -1,3 +1,4 @@
+import { FrameControls } from '../FrameControls';
 import { NodeToolbar, useStore } from '@xyflow/react';
 import RiDeleteBinLine from 'open-design-ui/icons/delete-bin-line';
 import RiExpandDiagonalLine from 'open-design-ui/icons/expand-diagonal-line';
@@ -17,10 +18,11 @@ interface NodeActionsProps {
   hovered: boolean;
   runDisabledReason?: string;
   onPreview?: () => void;
+  video?: boolean;
   onExpand?: () => void;
 }
 
-export function NodeActions({ id, busy, queued = false, hovered, runDisabledReason, onPreview, onExpand }: NodeActionsProps) {
+export function NodeActions({ id, busy, queued = false, hovered, runDisabledReason, onPreview, onExpand, video }: NodeActionsProps) {
   const zh = useAppStore(s => s.locale === 'zh-CN');
   const qCopy = getQueueCopy(zh);
   const expandLabel = useI18n().imageExpand.action;
@@ -54,7 +56,7 @@ export function NodeActions({ id, busy, queued = false, hovered, runDisabledReas
     const overlapsEyebrow = clampedOffset < idealOffset - 2;
     const center = left + width / 2;
     // Keep the full bar reachable at the viewport edges.
-    const inset = onExpand ? 100 : 86;
+    const inset = onExpand || video ? 100 : 86;
     const desiredX = overlapsEyebrow ? left + width - inset : center;
     return Math.max(inset, Math.min(s.width - inset, desiredX)) - center;
   });
@@ -89,6 +91,7 @@ export function NodeActions({ id, busy, queued = false, hovered, runDisabledReas
       onClick={e => e.stopPropagation()}
       onDoubleClick={e => e.stopPropagation()}
     >
+      {video && <FrameControls id={id} trigger="node_actions" />}
       {actions.map(({ label, title, icon: Icon, click, disabled }) => (
         <IconButton key={label} type="button" size="xs" variant="ghost"
           title={title ?? label} aria-label={label} icon={<Icon size={15} aria-hidden="true" />}

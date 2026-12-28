@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { resolveNodeModeSwitchPatch } from '../web/src/components/canvas/nodeModeSelection.ts';
+import { createGraphId } from '../shared/canvas-groups.ts';
+import { createFrameContinuation } from '../web/src/components/canvas/frameContinuation.ts';
 import type { AccountStatus, CanvasNodeData, ModelDescriptor, ProviderConfig } from '../shared/types.ts';
 
 function makeModel(overrides: Partial<ModelDescriptor>): ModelDescriptor {
@@ -41,6 +43,75 @@ const ATLAS_BYOK_PROVIDERS: ProviderConfig[] = [
   { id: 'opendesign-account', kind: 'opendesign-account', name: 'OpenDesign', enabled: false },
   { id: 'atlascloud', kind: 'atlascloud', name: 'AtlasCloud', enabled: true, hasApiKey: true },
 ];
+
+describe('last-frame continuation', () => {
+  const image = { id: 'frame', type: 'image', position: { x: 0, y: 0 },
+    data: { nodeType: 'image', status: 'completed', label: 'Frame' } } as const;
+  const source: CanvasNodeData = { label: 'Shot', nodeType: 'video', status: 'completed', aspectRatio: '16:9',
+    durationSec: 6, prompt: 'Previous shot', model: 'previous', providerId: 'atlascloud' };
+  const model = makeModel({ id: 'i2v', providerId: 'atlascloud', providerKind: 'atlascloud', supportedModes: ['image-to-video'] });
+
+  it('continues the selected take even when the next run has different settings', () => {
+    const asset = { kind: 'video' as const, id: 'v', name: 'v.mp4', relativePath: 'assets/videos/v.mp4', createdAt: new Date().toISOString() };
+    const take = { id: 'take', modelId: model.id, providerId: model.providerId, prompt: 'Old prompt',
+      aspectRatio: '9:16' as const, resolution: '720p', durationSec: 5, outputAssets: [asset], createdAt: asset.createdAt };
+    const current: CanvasNodeData = { ...source, outputAssets: [asset], activeTakeIndex: 0, takeHistory: [take], resolution: '1080p' };
+    const models = [{ ...model, id: 'previous' }, model];
+    const next = (data: CanvasNodeData, catalog = models) => createFrameContinuation([image], image, data, 'Next', {}, {
+      models: catalog, providers: ATLAS_BYOK_PROVIDERS, accountStatus: OD_SIGNED_OUT,
+    }).node.data;
+    for (const data of [next(current), next(current, [])]) {
+      assert.equal(data.aspectRatio, '9:16');
+      assert.equal(data.resolution, '720p');
+      assert.equal(data.durationSec, 5);
+      assert.equal(data.prompt, '');
+    }
+    assert.equal(next(current).model, model.id);
+    assert.equal(next(current, []).model, undefined);
+    assert.equal(next({ ...current, takeHistory: [{ ...take, durationSec: undefined }] }).durationSec, source.durationSec);
+    assert.equal(next({ ...current, outputAssets: [{ ...asset, id: 'replacement' }] }).model, source.model);
+  });
+
+  it('wires an unconfigured idle shot when the catalog is empty or has no usable credentials', () => {
+    for (const models of [[], [model], [{ ...model, available: false }]]) {
+      const { node, edge } = createFrameContinuation([image], image, source, 'Next', {}, {
+        models, providers: OD_ONLY_PROVIDERS, accountStatus: OD_SIGNED_OUT,
+      });
+      assert.deepEqual(node.data, { nodeType: 'video', status: 'idle', mode: 'image-to-video',
+        label: 'Next', prompt: '', aspectRatio: '16:9', durationSec: 6, resolution: undefined });
+      assert.ok(node.position.x > image.position.x);
+      assert.deepEqual([edge.source, edge.sourceHandle, edge.target, edge.targetHandle],
+        [image.id, 'out_image', node.id, 'first_frame']);
+    }
+  });
+
+  it('creates the image, video and edge IDs without a secure-context UUID API', () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'crypto')!;
+    try {
+      Object.defineProperty(globalThis, 'crypto', { configurable: true, value: {} });
+      const frame = { ...image, id: createGraphId('node') };
+      const { node, edge } = createFrameContinuation([frame], frame, source, 'Next', {}, {
+        models: [], providers: [], accountStatus: null,
+      });
+      assert.match(edge.id, /^edge-.+/);
+      assert.match(node.id, /^node-.+/);
+      assert.notEqual(frame.id, node.id);
+      assert.deepEqual([edge.source, edge.target], [frame.id, node.id]);
+    } finally {
+      Object.defineProperty(globalThis, 'crypto', previous);
+    }
+  });
+
+  it('selects a usable image-to-video model when one is configured', () => {
+    const { node, edge } = createFrameContinuation([image], image, source, 'Next', {}, {
+      models: [model], providers: ATLAS_BYOK_PROVIDERS, accountStatus: OD_SIGNED_OUT,
+    });
+    assert.equal(node.data.model, model.id);
+    assert.equal(node.data.providerId, model.providerId);
+    assert.equal(node.data.status, 'idle');
+    assert.equal(edge.target, node.id);
+  });
+});
 
 describe('resolveNodeModeSwitchPatch', () => {
   it('auto-selects OpenDesign model & reconciles params when switching to first-last-frame or reference-to-video', () => {

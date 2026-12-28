@@ -36,7 +36,7 @@
 
 ✨ OpenTV 是**开源、本地优先的 Higgsfield & LibTV 替代方案**，也是面向 **ReelShort、DramaBox、PineDrama、红果短剧** 等平台的**最佳开源短漫剧创作与观看工具——不仅能以 💸 1/10 成本一站式制作，还能在本地影院直接追看与复刻**。
 
-- 🤖 **原生 BYOA，用编程 Agent 执导整部短剧。** 通过 **50 个 Headless MCP 工具**，让 **GPT-6.3 Astra**（读帧 / 3D 理解 / 转字幕）、**Codex**、**Claude Code**、**DeepSeek（DSH）**、**Antigravity** 或 **WorkBuddy** 直接编排无限画布、生图生视频、配音口型同步与 FFmpeg 字幕成片。
+- 🤖 **原生 BYOA，用编程 Agent 执导整部短剧。** 通过 **51 个 Headless MCP 工具**，让 **GPT-6.3 Astra**（读帧 / 3D 理解 / 转字幕）、**Codex**、**Claude Code**、**DeepSeek（DSH）**、**Antigravity** 或 **WorkBuddy** 直接编排无限画布、生图生视频、配音口型同步与 FFmpeg 字幕成片。
 - 🎬 **210+ 一键复刻爆款工作流。** 内置 210+ 套短剧、漫剧、数字人口型广告与同镜对比模板，几分钟完成换角色、换画风、换音色与多语种改版。
 - 🌍 **制作一部剧，全球分发赚钱：** 🎨 制作 → 🗣️ 多语种本地化 → 💰 全球变现。自由混搭 **MiniMax H3**、**HappyWan**、**MAGI-2** 与 **Nano Banana 3** 以 1/10 成本完成成片，同一套分镜画布一键切换英/日/韩/西语配音、口型同步与字幕，同步分发到 **ReelShort、DramaBox、PineDrama、红果短剧、BUMP、Vigloo、TikTok 与 Instagram Reels**，一部剧赚遍全球高收入市场。
 - 💻 **本地优先，不限并发。** 透明本地目录 + 原生 Electron 桌面端，支持 **100% 免登录 BYOK**（631+ 模型），或一键登录 **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_zh)** 统一调用前沿语言模型与多模态模型。
@@ -232,7 +232,7 @@ OpenTV 内置 **210+ 套一键复刻视频模板**（覆盖短剧、国风漫剧
 
 | 对比维度 | 闭源 SaaS 视频平台 | OpenTV |
 | --- | --- | --- |
-| **Agent 架构** | 封闭内置助手 | **原生 BYOA + 50 工具 Headless MCP**（GPT-6.3 Astra / Codex / Claude Code / DeepSeek DSH） |
+| **Agent 架构** | 封闭内置助手 | **原生 BYOA + 51 工具 Headless MCP**（GPT-6.3 Astra / Codex / Claude Code / DeepSeek DSH） |
 | **并发与批量出片** | 云端单并发排队（频繁 `429`） | **本地调度不锁并发** + 多 Provider 路由 + SHA-256 乐观锁 |
 | **模型与成本** | 闭源积分（单集 `~$15–$50+`） | **开放 BYOK**（631+ 模型）+ **OpenDesign Go** 原价直连（**`~$1.50–$3.50`/集**） |
 | **一套套餐打通** | 编程 Agent 与视频积分分开付 | **桌面端 `cc-switch` 同步**：一套套餐同时供本地 Agent 与多模态出片 |
@@ -342,7 +342,7 @@ OpenTV 内置 **210+ 套一键复刻视频模板**（覆盖短剧、国风漫剧
 | 方向 | 当前已支持 | 路线图（推进中） |
 | --- | --- | --- |
 | **100+ 爆款模板库** | 4 套内置模板 + 任意画布一键存为模板 + `.opentv.zip` | **TOP 100 短剧 / 多集漫剧 / 带货广告模板**（对标红果、ReelShort、DramaBox） |
-| **一套套餐同步 Agent** | OpenDesign Go 登录 + `npm run setup` + 50 MCP 工具 | **桌面端 `cc-switch` 一键写入模型**至 Codex / Claude / Antigravity / Hermes / OpenCode + **DSH / WorkBuddy / ChatGPT** 适配 |
+| **一套套餐同步 Agent** | OpenDesign Go 登录 + `npm run setup` + 51 MCP 工具 | **桌面端 `cc-switch` 一键写入模型**至 Codex / Claude / Antigravity / Hermes / OpenCode + **DSH / WorkBuddy / ChatGPT** 适配 |
 | **高级 VLM 与 3D 白模分镜** | 独立 `text` / `script` / `director` LLM 节点 | **GPT-6.3 Astra 视频读帧与自动转字幕** + **Computer Use 驱动 Blender / 纯 Rust 无头 3D 引擎（Sculta）** 白模分镜渲染，成本再降 10x |
 | **本地 `$0/s` 视频推理** | 双模网关（OpenDesign Go + 100% BYOK）+ Electron 桌面端 | **桌面端一键部署本地 MiniMax H3 / ComfyUI**，本地 GPU 免费无限生成 |
 | **插件与技能市场** | 3 套内置生产 Skill + MCP Resources | **飞书文档 / Notion / 网文插件**（剧本直连上画布）+ **OpenTV 技能市场** |
@@ -350,7 +350,7 @@ OpenTV 内置 **210+ 套一键复刻视频模板**（覆盖短剧、国风漫剧
 
 <a id="technical-guide"></a>
 
-## 🛠️ Headless 接入与 50 个 MCP 工具
+## 🛠️ Headless 接入与 51 个 MCP 工具
 
 <a id="agent-setup"></a> <a id="choose-agent"></a>
 
@@ -411,7 +411,7 @@ OpenTV 内置 **210+ 套一键复刻视频模板**（覆盖短剧、国风漫剧
 }
 ```
 
-### 50 个 Headless MCP 工具
+### 51 个 Headless MCP 工具
 
 - **工作流接口变更**　调用 `opentv_run_workflow` 或 `POST /api/projects/:id/canvases/:cid/run` 时，局部执行传非空、不重复的 `nodeIds`，整图执行单独传 `all: true`。缺参、空数组或同时传两项都会被拒绝。Agent 任务结果未知时，先核实任务和服务商状态，再决定是否在 Studio 手动重新生成。
 - 在 Studio 中，选中节点用于指明对象。要限制本轮可执行范围或指定媒体来源，请在发送前从菜单选择。绑定本轮的 MCP 若只返回摘要，可用返回的调用 ID 和偏移量调用 `readMore.tool` 指定的工具，分页取回详情。外部独立 MCP 可在执行时传 `requiredProviderId` 指定媒体来源。
@@ -423,7 +423,7 @@ OpenTV 内置 **210+ 套一键复刻视频模板**（覆盖短剧、国风漫剧
 | **互动影游（8）** | `opentv_interactive_list`, `opentv_interactive_get`, `opentv_interactive_create`, `opentv_interactive_import_canvas`, `opentv_interactive_save`, `opentv_interactive_validate`, `opentv_interactive_simulate`, `opentv_interactive_export` | 编写、校验、模拟与导出互动影游故事 |
 | **项目与诊断（7）** | `opentv_doctor`, `opentv_list_projects`, `opentv_create_project`, `opentv_open_project`, `opentv_open_preview`, `opentv_list_canvases`, `opentv_create_canvas` | 环境/FFmpeg 自检、项目管理、预览打开与多画布切换 |
 | **画布编排（8）** | `opentv_get_canvas`, `opentv_get_node`, `opentv_add_node`, `opentv_update_node`, `opentv_delete_node`, `opentv_connect_nodes`, `opentv_disconnect_nodes`, `opentv_batch_build_workflow` | 节点读写、多版本切换、原子批建 DAG 与乐观锁 |
-| **资源与质检（4）** | `opentv_list_assets`, `opentv_import_asset`, `opentv_extract_entities`, `opentv_inspect_media` | 本地文件直导、实体/音色提取与 FFprobe 质检 |
+| **资源与质检（5）** | `opentv_list_assets`, `opentv_import_asset`, `opentv_extract_entities`, `opentv_extract_video_frame`, `opentv_inspect_media` | 本地文件直导、实体/音色提取、视频截帧与 FFprobe 质检 |
 | **执行与模型（7）** | `opentv_validate_canvas`, `opentv_run_node`, `opentv_run_workflow`, `opentv_get_job`, `opentv_list_jobs`, `opentv_cancel_job`, `opentv_list_models` | 画布预检、单镜/全流执行、异步任务控制与 631+ 模型检索 |
 | **3D 分镜与本地 H3（4）** | `opentv_build_3d_sculta`, `opentv_render_3d_views`, `opentv_stage_update`, `opentv_local_h3_status` | Rust Sculta 3D 白模、零 GPU 多视角渲染、`stage3d` 机位更新与本地 H3 检查 |
 | **成片与模板（4）** | `opentv_stitch_video`, `opentv_export_project`, `opentv_list_templates`, `opentv_instantiate_template` | FFmpeg 合成与 SRT 封装、`.opentv.zip` 导出与模板实例化 |

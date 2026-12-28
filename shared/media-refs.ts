@@ -89,8 +89,11 @@ export function timelineTemplateAsset(canvas: CanvasDocument | null | undefined,
 // Leave finished sources in the graph so consumers validate the actual files,
 // never a placeholder for future generation. Explicit generation still runs.
 export function isWorkflowSource(canvas: Pick<CanvasDocument, 'nodes' | 'edges'>, { id, type, data }: CanvasNode) {
+  // A frame has a take for restore, but no generation step to replay.
+  const frame = type === 'image' && data.outputAssets?.[0]?.frameSource && data.takeHistory?.length === 1 &&
+    data.takeHistory[0].modelId === 'local:extracted-frame' && data.takeHistory[0].outputAssets?.[0]?.id === data.outputAssets[0].id;
   if (data.status !== 'completed' || data.prompt?.trim() || data.dialogueText?.trim() || data.mode ||
-      data.inputAssets?.length || data.takeHistory?.length || hasAnySelectedPreset(data.presets)) return false;
+      data.inputAssets?.length || (data.takeHistory?.length && !frame) || hasAnySelectedPreset(data.presets)) return false;
   const kind = type === 'editor' ? 'video' : type;
   const asset = data.outputAssets?.find(ref => ref.kind === kind && ref.relativePath?.trim());
   if (!asset) return false;

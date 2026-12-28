@@ -1,3 +1,4 @@
+import { FrameControls } from './FrameControls';
 import { useI18n } from '@/store/useI18n';
 import React, { useEffect, useRef } from 'react';
 import RiClipboardLine from 'open-design-ui/icons/clipboard-line';
@@ -313,6 +314,7 @@ export const CanvasContextMenu: React.FC<CanvasContextMenuProps> = ({
             </span>
           </Button>
 
+          <FrameControls id={target.nodeId} trigger="context_menu" close={onClose} />
           {target.canSplitGrid && onSplitGridNode && (
             <>
               <Button

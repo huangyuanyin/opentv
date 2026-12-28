@@ -32,7 +32,7 @@
 
 ✨ OpenTV 是 **Higgsfield 與 LibTV 的開源替代方案，優先在本機運作**。想在 **ReelShort、DramaBox、PineDrama 和紅果短劇**上推出熱門短劇與動態漫畫？用 OpenTV 就能**製作並觀賞作品**，**💸 製作成本只要原本的十分之一**。
 
-- 🤖 **帶上慣用的程式設計代理（BYOA），執導整部短劇。** 透過 **50 個無介面 MCP 工具**，就能在 **GPT-6.3 Astra**（支援逐格讀圖、3D 與字幕）、**Codex**、**Claude Code**、**DeepSeek（DSH）**、**Antigravity** 或 **WorkBuddy** 裡拆解劇本、在無限畫布上編排有向無環圖（DAG）、製作關鍵影格與影片、同步嘴形，再用 FFmpeg 輸出母帶。
+- 🤖 **帶上慣用的程式設計代理（BYOA），執導整部短劇。** 透過 **51 個無介面 MCP 工具**，就能在 **GPT-6.3 Astra**（支援逐格讀圖、3D 與字幕）、**Codex**、**Claude Code**、**DeepSeek（DSH）**、**Antigravity** 或 **WorkBuddy** 裡拆解劇本、在無限畫布上編排有向無環圖（DAG）、製作關鍵影格與影片、同步嘴形，再用 FFmpeg 輸出母帶。
 - 🎬 **超過 210 種短劇製作流程，一鍵套用再改編。** 從內建的短劇、動態漫畫、對嘴廣告和 A/B 測試範本開始，幾分鐘就能換演員、畫風、配音和語言。
 - 🌍 **一部短劇，全球發行。** 🎨 創作 → 🗣️ 在地化 → 💰 發行獲利。搭配 **MiniMax H3**、**HappyWan**、**MAGI-2** 和 **Nano Banana 3**，把製作成本降至十分之一。用同一份分鏡製作英、日、韓、西班牙語配音，同步嘴形並匯出 SRT 字幕，就能在 **ReelShort、DramaBox、PineDrama、BUMP、Vigloo、紅果短劇、TikTok 和 Instagram Reels** 同步發行。
 - 💻 **優先在本機執行，不限制同時執行的工作數。** 用一般資料夾保存專案，搭配原生 Electron 桌面應用程式。**自備金鑰（BYOK）就能免登入**使用 `631+` 個模型，也可以登入 **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_zh_tw)**，統一存取新一代大型語言模型和多模態模型。
@@ -233,7 +233,7 @@ OpenTV 提供**超過 210 種可直接改編的影片範本**，涵蓋短劇、�
 
 | 比較項目 | 封閉式雲端創作平台 | OpenTV |
 | --- | --- | --- |
-| **代理架構** | 僅限內建助理 | **原生支援 BYOA 與 50 個無介面 MCP 工具**（GPT-6.3 Astra / Codex / Claude Code / DeepSeek DSH） |
+| **代理架構** | 僅限內建助理 | **原生支援 BYOA 與 51 個無介面 MCP 工具**（GPT-6.3 Astra / Codex / Claude Code / DeepSeek DSH） |
 | **同時執行的工作數** | 在雲端逐件排隊（`HTTP 429`） | **本機排程不設上限**，可自備多家供應商的金鑰，並以 SHA-256 實作樂觀鎖定 |
 | **模型與成本** | 平台專屬點數（每集 `~$15–$50+`） | **自備金鑰**（631 個以上的模型），或用 **OpenDesign Go** 以成本價存取（**每集 `~$1.50–$3.50`**） |
 | **共用訂閱方案** | 程式設計代理與影片製作分開計費 | 透過桌面版 **`cc-switch` 同步**，程式設計代理與多模態影片共用一個方案 |
@@ -381,7 +381,7 @@ OpenTV 提供**超過 210 種可直接改編的影片範本**，涵蓋短劇、�
 | 項目 | 已推出 | 開發中 |
 | --- | --- | --- |
 | **100 多種熱門範本** | 4 個內建範本、可儲存任意畫布、支援 `.opentv.zip` | **百大短劇、連載動態漫畫及廣告範本**（ReelShort / DramaBox / 紅果短劇） |
-| **代理工具共用訂閱** | OpenDesign Go 登入、`npm run setup` 及 50 個 MCP 工具 | 透過**桌面版 `cc-switch` 同步語言模型設定**至 Codex、Claude、Antigravity、Hermes、OpenCode 及 **DSH / WorkBuddy / ChatGPT** |
+| **代理工具共用訂閱** | OpenDesign Go 登入、`npm run setup` 及 51 個 MCP 工具 | 透過**桌面版 `cc-switch` 同步語言模型設定**至 Codex、Claude、Antigravity、Hermes、OpenCode 及 **DSH / WorkBuddy / ChatGPT** |
 | **視覺語言模型與 3D 白模預演** | 專用的 `text`、`script` 和 `director` 語言模型節點 | **GPT-6.3 Astra 逐格讀圖與自動上字幕**，搭配 **Computer Use 操作 Blender 或純 Rust 3D 工具（`Sculta`）** 彩排場面調度，讓成本再降至十分之一 |
 | **本機 GPU 推論（`$0/s`）** | 雙模式閘道（OpenDesign Go + BYOK）與 Electron 桌面版 | **在桌面版一鍵啟動本機 MiniMax H3 / ComfyUI**，以 `$0/s` 在本機不限次數生成 |
 | **外掛與技能市集** | 3 項內建技能與 MCP 資源 | **飛書、Notion、網路小說外掛**可將劇本直接匯入畫布，另有**技能市集** |
@@ -389,7 +389,7 @@ OpenTV 提供**超過 210 種可直接改編的影片範本**，涵蓋短劇、�
 
 <a id="technical-guide"></a>
 
-## 🛠️ 無介面設定與 50 個 MCP 工具
+## 🛠️ 無介面設定與 51 個 MCP 工具
 
 <a id="agent-setup"></a> <a id="choose-agent"></a>
 
@@ -450,7 +450,7 @@ OpenTV 提供**超過 210 種可直接改編的影片範本**，涵蓋短劇、�
 }
 ```
 
-### 50 個無介面 MCP 工具
+### 51 個無介面 MCP 工具
 
 - **工作流程 API 已更新。** 呼叫 `opentv_run_workflow` 和 `POST /api/projects/:id/canvases/:cid/run` 時，請提供非空且不重複的 `nodeIds`，或明確指定 `all: true`。範圍缺漏、語意不明或清單為空的請求都會遭到拒絕。若代理執行後的結果不明，請先查詢工作狀態與供應商紀錄，再決定是否回到 Studio 手動重新生成。
 - 在 Studio 裡，選取節點能指出要處理的對象。若要限制這一輪操作，請明確選擇執行範圍和媒體來源。若 Studio 工作階段只回傳部分結果，請使用 `readMore.tool` 指定的工具，帶入回傳的呼叫 ID 和偏移量以繼續讀取。獨立的 MCP 用戶端可在執行時用 `requiredProviderId` 指定媒體來源。
@@ -462,7 +462,7 @@ OpenTV 提供**超過 210 種可直接改編的影片範本**，涵蓋短劇、�
 | **互動影遊（8）** | `opentv_interactive_list`, `opentv_interactive_get`, `opentv_interactive_create`, `opentv_interactive_import_canvas`, `opentv_interactive_save`, `opentv_interactive_validate`, `opentv_interactive_simulate`, `opentv_interactive_export` | 撰寫、驗證、模擬及匯出互動電影遊戲的劇情 |
 | **專案與環境診斷（7）** | `opentv_doctor`, `opentv_list_projects`, `opentv_create_project`, `opentv_open_project`, `opentv_open_preview`, `opentv_list_canvases`, `opentv_create_canvas` | 診斷 FFmpeg 與供應商連線，管理專案、預覽及畫布分頁 |
 | **畫布圖形（8）** | `opentv_get_canvas`, `opentv_get_node`, `opentv_add_node`, `opentv_update_node`, `opentv_delete_node`, `opentv_connect_nodes`, `opentv_disconnect_nodes`, `opentv_batch_build_workflow` | 新增、讀取、更新、刪除節點，切換版本，以原子操作批次建立 DAG 並管理鎖定狀態 |
-| **素材與品質檢查（4）** | `opentv_list_assets`, `opentv_import_asset`, `opentv_extract_entities`, `opentv_inspect_media` | 直接匯入檔案、擷取劇情元素與音色，以 FFprobe 檢查品質 |
+| **素材與品質檢查（5）** | `opentv_list_assets`, `opentv_import_asset`, `opentv_extract_entities`, `opentv_extract_video_frame`, `opentv_inspect_media` | 直接匯入檔案、擷取劇情元素與音色，以 FFprobe 檢查品質 |
 | **執行與模型（7）** | `opentv_validate_canvas`, `opentv_run_node`, `opentv_run_workflow`, `opentv_get_job`, `opentv_list_jobs`, `opentv_cancel_job`, `opentv_list_models` | 執行前驗證、單一鏡頭與 DAG 執行、非同步工作及 631 個以上的模型 |
 | **3D 走位與本機 H3（4）** | `opentv_build_3d_sculta`, `opentv_render_3d_views`, `opentv_stage_update`, `opentv_local_h3_status` | 用 Rust 開發的 Sculta 建立 `.glb` 場景，產生多角度視圖、設定 `stage3d` 攝影機並檢查本機 H3 所需的 GPU |
 | **母帶製作與範本（4）** | `opentv_stitch_video`, `opentv_export_project`, `opentv_list_templates`, `opentv_instantiate_template` | 用 FFmpeg 串接影片並封裝 SRT 字幕，管理 `.opentv.zip` 與範本 |

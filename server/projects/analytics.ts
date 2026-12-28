@@ -35,6 +35,7 @@ export function takeKey(take: Pick<TakeUsage, 'id' | 'createdAt'>): string {
 export function takeUsage(node: CanvasNode, take: NodeTake): TakeUsage | undefined {
   // Only the no-provider branch marks its take. The editable node mode can change later.
   if (node.type === 'script' && take.mode === 'manual') return undefined;
+  if (node.type === 'image' && take.modelId === 'local:extracted-frame') return undefined;
   return {
     id: take.id,
     createdAt: take.createdAt,
@@ -118,7 +119,9 @@ export async function computeUsageAnalytics(
       recorded.add(key);
       addGeneration(take, ordered ? receipts.get(take.id) : undefined);
     };
-    for (const take of project.archivedTakeUsage ?? []) addTake(take);
+    for (const take of project.archivedTakeUsage ?? []) {
+      if (take.modelId !== 'local:extracted-frame') addTake(take);
+    }
 
     for (const ref of canvasRefs) {
       const canvas = await store.getCanvas(project.id, ref.id).catch(() => null);

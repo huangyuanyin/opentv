@@ -52,7 +52,7 @@ import { removeAssetThumbnails } from '../media/thumbnails.ts';
 import { extractVideoPosterFrame } from '../media/ffmpeg.ts';
 import { probeImageBufferDimensions, probeImageFileDimensions } from '../media/image-dimensions.ts';
 import { takeKey, takeUsage } from './analytics.ts';
-import { storedAssetIndex, storedCanvas } from './asset-paths.ts';
+import { imageProvenance, storedAssetIndex, storedCanvas } from './asset-paths.ts';
 import { assetIndexDocument, PROJECT_SCHEMA_VERSION, ProjectSchemaError, readProjectFile } from './schema.ts';
 
 export { buildAssetUrl };
@@ -1451,7 +1451,7 @@ export class ProjectStore {
         sizeBytes: file.sizeBytes,
         canvasId: indexed?.canvasId,
         nodeId: indexed?.nodeId,
-        ...(indexed?.imageOrigin && { imageOrigin: indexed.imageOrigin }),
+        ...imageProvenance(indexed),
         model: indexed?.model,
         prompt: indexed?.prompt,
         source: indexed?.source ?? 'local',
@@ -1614,7 +1614,7 @@ export class ProjectStore {
       height: hasExplicitDims ? opts.height : probedDims?.height,
       durationSec: opts.durationSec,
       sizeBytes: opts.buffer.length,
-      ...(opts.imageOrigin && { imageOrigin: opts.imageOrigin }),
+      ...imageProvenance(opts),
       sha256: isPreviewMedia(kind) ? createHash('sha256').update(opts.buffer).digest('hex') : undefined,
       canvasId: opts.canvasId,
       nodeId: opts.nodeId,
@@ -1776,7 +1776,7 @@ export class ProjectStore {
 
     const sha256 = isPreviewMedia(kind) ? await hashFile(absPath) : undefined;
     const item: AssetItem = {
-      ...(kind === 'image' && sha256 && sha256 === meta.sha256 && meta.imageOrigin && { imageOrigin: meta.imageOrigin }),
+      ...(kind === 'image' && sha256 && sha256 === meta.sha256 && imageProvenance(meta)),
       id: meta.id ?? `asset-${randomUUID().slice(0, 8)}`,
       projectId: project.id,
       projectName: project.name,

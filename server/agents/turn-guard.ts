@@ -61,7 +61,7 @@ const readTools = new Set([
 export const canvasWrites: ReadonlySet<string> = new Set([
   'create_canvas_node', 'add_node', 'update_canvas_node', 'update_node', 'delete_node',
   'connect_nodes', 'disconnect_nodes', 'batch_build_workflow', 'run_node', 'run_workflow',
-  'stage_update', 'import_asset', 'extract_entities',
+  'stage_update', 'import_asset', 'extract_video_frame', 'extract_entities',
 ]);
 const serializableGraphEdits: ReadonlySet<string> = new Set([
   'create_canvas_node', 'add_node', 'update_canvas_node', 'update_node',

@@ -6,6 +6,7 @@ import { test, type TestContext } from 'node:test';
 import { computeUsageAnalytics } from '../server/projects/analytics.ts';
 import { ProjectStore } from '../server/projects/store.ts';
 import { WorkflowExecutor } from '../server/workflows/executor.ts';
+import { frameNode } from '../shared/extracted-frame.ts';
 
 async function setup(t: TestContext) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'opentv-usage-'));
@@ -15,6 +16,20 @@ async function setup(t: TestContext) {
   const usage = () => computeUsageAnalytics(new ProjectStore(root));
   return { root, store, ids: [project.id, canvas.id] as const, usage };
 }
+
+test('local frames retain their take without adding usage or archiving a generation on deletion', async t => {
+  const { store, ids, usage } = await setup(t);
+  const frame = frameNode([], undefined, { id: 'png', kind: 'image', name: 'frame.png', relativePath: 'assets/images/frame.png',
+    createdAt: new Date().toISOString(), frameSource: { sourceProjectId: ids[0], sourceAssetId: 'v', target: 'last', actualTimeSec: 2 },
+  }, 'Frame', 'frame');
+  const baseline = await usage();
+  await store.updateCanvas(...ids, { nodes: [frame] });
+  assert.equal((await store.getCanvas(...ids)).nodes[0].data.takeHistory?.length, 1);
+  assert.deepEqual(await usage(), baseline);
+  await store.deleteNode(...ids, frame.id);
+  assert.equal((await store.getProject(ids[0])).archivedTakeUsage?.length ?? 0, 0);
+  assert.deepEqual(await usage(), baseline);
+});
 
 test('OPEND-7242: copies, take selection, deletion and undo preserve historical usage', async t => {
   const { store, ids, usage } = await setup(t);

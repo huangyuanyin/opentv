@@ -258,6 +258,7 @@ export const UI_CLICK_REGISTRY = {
     toggle_minimap: { tier: 'utility', navTarget: 'none' },
   },
   canvas_create: {
+    extract_video_frame: { tier: 'core', navTarget: 'none' },
     add_node: { tier: 'core', navTarget: 'none' },
     add_preset_chain: { tier: 'core', navTarget: 'none' },
     connect_nodes: { tier: 'core', navTarget: 'none' },

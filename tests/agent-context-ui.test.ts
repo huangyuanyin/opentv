@@ -1290,11 +1290,12 @@ test('opening a project or tab publishes the canvas before media validation and 
   assert.equal(store.getState().syncState, 'synced');
   assert.equal((await switching).ok, true);
   assert.equal(count, 2);
-  second.resolve({ current: {} });
+  second.resolve({ mediaHealth: { current: {} }, cachedTemplateVideos: ['current'] });
   await new Promise<void>(resolve => setImmediate(resolve));
-  first.resolve({ stale: {} });
+  first.resolve({ mediaHealth: { stale: {} }, cachedTemplateVideos: ['stale'] });
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.deepEqual(store.getState().canvasMediaHealth['p:a'], { current: {} });
+  assert.deepEqual(store.getState().cachedTemplateVideos['p:a'], new Set(['current']));
 });
 
 test('home tracking retains only the edited draft ID for each account and workspace', async t => {

@@ -424,7 +424,7 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
       </div>
 
       {!activeConnect && !groupSelected && !isMultiSelect && (hovered || active) && (
-        <NodeActions
+        <NodeActions video={nodeType === 'video'}
           id={id}
           hovered={hovered}
           busy={isBusy || isUploading}

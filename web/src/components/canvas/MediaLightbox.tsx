@@ -1,3 +1,4 @@
+import { FrameControls, useFrameTime } from './FrameControls';
 import { ReviewCaptions } from './ReviewCaptions';
 import { useAppStore } from '@/store/useAppStore';
 import React, { useEffect, useState } from 'react';
@@ -41,6 +42,9 @@ export const MediaLightbox: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [payload]);
 
+  const videoRef = React.useRef<HTMLVideoElement>(null);
+  const context = payload?.extractFrameContext;
+  const clock = useFrameTime(videoRef, context && context.version + payload?.url, !!context);
   if (!payload) return null;
 
   const host = getHost();
@@ -85,6 +89,8 @@ export const MediaLightbox: React.FC = () => {
             )}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--od-space-6)', flexShrink: 0 }}>
+            {context && <FrameControls key={context.key + context.version} id={context.id} trigger="lightbox"
+              preview={{ ...context, clock }} close={() => setPayload(null)} />}
             {nativeSave ? (
               <Button type="button" variant="secondary" size="sm" loading={saving} disabled={saving}
                 onClick={save} icon={<RiDownload2Line size={13} aria-hidden="true" />}>
@@ -114,7 +120,7 @@ export const MediaLightbox: React.FC = () => {
 
         <div className="otv-lightbox-stage">
           {payload.kind === 'video' ? (
-            <video key={payload.url} src={payload.url} controls autoPlay playsInline className="otv-lightbox-media">
+            <video ref={videoRef} key={payload.url} src={payload.url} controls autoPlay playsInline className="otv-lightbox-media">
               {payload.reviewCaptions && <ReviewCaptions src={payload.url} />}
             </video>
           ) : (

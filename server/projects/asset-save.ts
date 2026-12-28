@@ -2,6 +2,7 @@ import type { AssetCategory, AssetItem, AssetKind, AssetRole } from '../../share
 
 export interface SaveAssetBufferOptions {
   deferCover?: (publish: () => Promise<void>) => void;
+  frameSource?: AssetItem['frameSource'];
   imageOrigin?: AssetItem['imageOrigin'];
   signal?: AbortSignal;
   buffer: Buffer;

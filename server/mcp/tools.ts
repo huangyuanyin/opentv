@@ -40,6 +40,7 @@ import type {
 } from '../../shared/types.ts';
 import { isModelAvailable, NODE_RESOLUTIONS } from '../../shared/model-capabilities.ts';
 import { studioPreview } from './preview.ts';
+import { extractFrameTool, type ExtractFrameArgs } from '../projects/extract-frame.ts';
 import { emitEvent, eventBus } from '../events.ts';
 import {
   detectRemakeShots,
@@ -2347,6 +2348,11 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
     },
   },
   {
+    ...extractFrameTool,
+    handler: (args, deps) => extractFrameTool.run(args as ExtractFrameArgs, deps.projectStore,
+      workflowAccess(deps, String(args.projectId)), deps.signal, deps.onCanvasCommit),
+  },
+  {
     name: 'opentv_list_assets',
     title: 'List Project Assets',
     description: 'List local media assets (characters, keyframes, video clips, audio stems, final renders) in a project.',
@@ -2357,18 +2363,11 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
       category: ASSET_CATEGORY_ENUM.optional(),
     },
     handler: async (args, deps) => {
-      const assets = await deps.projectStore.listProjectAssets(
-        String(args.projectId),
-        {
-          kind: args.kind as AssetKind | undefined,
-          category: args.category as AssetCategory | undefined,
-        },
-      );
-      return {
-        projectId: String(args.projectId),
-        assets,
-        totalCount: assets.length,
-      };
+      const projectId = String(args.projectId);
+      const assets = await deps.projectStore.listProjectAssets(projectId, {
+        kind: args.kind as AssetKind | undefined, category: args.category as AssetCategory | undefined,
+      });
+      return { projectId, assets, totalCount: assets.length };
     },
   },
   {
@@ -3463,6 +3462,7 @@ const TOOL_CATEGORY_BY_NAME: Record<string, McpToolCategory> = {
   opentv_batch_build_workflow: 'canvas',
   opentv_stage_update: 'canvas',
   opentv_list_assets: 'asset',
+  opentv_extract_video_frame: 'asset',
   opentv_import_asset: 'asset',
   opentv_extract_entities: 'asset',
   opentv_analyze_reference: 'asset',

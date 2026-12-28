@@ -1,5 +1,5 @@
 import { mediaInputError } from './asset-access.ts';
-import { templateCacheInputs } from '../projects/asset-paths.ts';
+import { canvasHealthInputs } from '../projects/asset-paths.ts';
 import { FileCache } from '../file-cache.ts';
 import { spawnManaged as spawn, stopChild } from '../child-processes.ts';
 import { open, stat } from 'node:fs/promises';
@@ -10,7 +10,6 @@ import path from 'node:path';
 import {
   collectCanvasMediaRefs,
   formatMediaInputDiagnostics,
-  mediaHealthKey,
   NodeValidationError,
   type ConsumedMediaRef,
   type MediaHealthMap,
@@ -1001,36 +1000,36 @@ export async function inspectCanvasMediaHealth(
   options: {
     signal?: AbortSignal;
     assets?: readonly ConsumedMediaRef[];
+    cachedTemplateVideos?: Set<string>;
   } = {},
 ): Promise<MediaHealthMap> {
-  const { refs: templateRefs, remotePaths } = templateCacheInputs(canvas);
-  const refs = options.assets ?? [...collectCanvasMediaRefs(canvas, project.entities), ...templateRefs];
-  if (!refs.length) return {};
-  const deduped = new Map<string, ConsumedMediaRef>();
-  for (const ref of refs) {
-    if (!ref.relativePath?.trim()) continue;
-    const key = mediaHealthKey(ref.kind, ref.relativePath);
-    if (!deduped.has(key)) deduped.set(key, ref);
-  }
-
+  const refs = options.assets ?? collectCanvasMediaRefs(canvas, project.entities);
+  const inputs = canvasHealthInputs(canvas, refs, !options.assets);
+  const cachedUrls = new Set<string>();
   const health: Record<string, MediaInputDiagnostic> = {};
-  await runWithConcurrency([...deduped], VALIDATION_CONCURRENCY, async ([key, ref]) => {
-    const cachePath = remotePaths.get(key);
-    if (cachePath === null) return;
+  await runWithConcurrency(inputs, VALIDATION_CONCURRENCY, async ({ key, ref, template }) => {
+    const cachePath = template?.cachePath;
     const { kind, relativePath } = ref;
     const name = ref.label || path.basename(relativePath);
     let absPath: string;
     try {
       absPath = await store.resolveAssetAbsolutePath(project.id, cachePath ?? ref.relativePath);
     } catch {
-      health[key] = { kind, relativePath, name, reason: 'unreadable' };
+      if (key) health[key] = { kind, relativePath, name, reason: 'unreadable' };
       return;
     }
     const { ok, reason = 'corrupt', ...details } = await validateMediaFile(absPath, kind, {
       signal: options.signal, cacheHealth: true, templateMedia: Boolean(cachePath),
     });
-    if (!ok && !(cachePath && reason === 'missing')) health[key] = { ...details, relativePath, name, reason };
+    if (ok && template?.kind === 'video') cachedUrls.add(template.url);
+    if (key && !ok && !(cachePath && reason === 'missing')) health[key] = { ...details, relativePath, name, reason };
   });
 
+  if (cachedUrls.size && options.cachedTemplateVideos) {
+    for (const node of canvas.nodes) {
+      const output = node.data?.outputAssets?.[0];
+      if (output?.kind === 'video' && output.url && cachedUrls.has(output.url)) options.cachedTemplateVideos.add(node.id);
+    }
+  }
   return health;
 }

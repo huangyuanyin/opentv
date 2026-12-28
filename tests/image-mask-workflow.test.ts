@@ -45,7 +45,7 @@ test('a canvas with only a detached mask still requests media health', async t =
   const { store, api } = await loadUi(t);
   const doc = { ...canvasFixture(), nodes: [{ id: 'edit', type: 'image', data: { imageMask } }] };
   api.getProject = async () => ({ project: { id: 'p', activeCanvasId: 'a' }, activeCanvas: doc });
-  const probe = api.checkCanvasMediaHealth = t.mock.fn(async () => ({}));
+  const probe = api.checkCanvasMediaHealth = t.mock.fn(async () => ({ mediaHealth: {} }));
   store.setState({ refreshProjectAssets: async () => {}, loadSessions: async () => {} });
   assert.equal((await store.getState().openProject('p')).ok, true);
   assert.equal(probe.mock.callCount(), 1);

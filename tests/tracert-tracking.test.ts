@@ -2834,8 +2834,8 @@ exec sleep 30`);
     for (const removed of ['create_session', 'generate_cast', 'start_job']) {
       assert.equal(removed in UI_CLICK_REGISTRY.remake, false);
     }
-    assert.equal(UI_CLICK_REGISTRY.canvas_run.run_stale.tier, 'core');
-    assert.equal(UI_CLICK_REGISTRY.canvas_run.run_stale.navTarget, 'none');
+    assert.deepEqual(UI_CLICK_REGISTRY.canvas_create.extract_video_frame, { tier: 'core', navTarget: 'none' });
+    assert.deepEqual(UI_CLICK_REGISTRY.canvas_run.run_stale, { tier: 'core', navTarget: 'none' });
     assert.equal('open_usage_balance' in UI_CLICK_REGISTRY.sidebar, false, 'The balance is part of the account menu button');
     assert.equal(UI_CLICK_REGISTRY.sidebar.open_account_menu.navTarget, 'popover');
 
