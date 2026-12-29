@@ -76,6 +76,10 @@ const ja = { ...en, extractFrame: extractFrameCopy['ja-JP'], creationFailure: cr
     'runway-video-upscale': '解像度を指定して動画を高画質化', 'openrouter-video-upscale': '倍率を指定して動画を高画質化',
       'sync-lipsync': 'Sync で Lip-Sync' },
   },
+  referenceUploadResult: (count: number, failed: string[]) => {
+    const added = count ? `参照素材を${count}件追加しました。` : '';
+    return failed.length ? `${added}アップロード失敗：${failed.join('、')}` : added;
+  },
   videoReferences: {
     title: '動画と音声のリンク', done: '完了', saved: 'リンクはプロジェクトに保存されます。認証情報を含めないでください。',
     video: '参照動画', audio: '参照音声', add: 'リンクを追加', remove: '削除', earlier: '上へ移動',
@@ -164,6 +168,10 @@ const ko = { ...en, extractFrame: extractFrameCopy['ko-KR'], creationFailure: cr
     protocols: { ...en.modelDeclaration.protocols,
     'runway-video-upscale': '목표 해상도로 동영상 업스케일링', 'openrouter-video-upscale': '배율을 지정해 동영상 업스케일링',
       'sync-lipsync': 'Sync로 Lip-Sync' },
+  },
+  referenceUploadResult: (count: number, failed: string[]) => {
+    const added = count ? `참조 자료 ${count}개를 추가했습니다.` : '';
+    return failed.length ? `${added} 업로드 실패: ${failed.join(', ')}`.trim() : added;
   },
   videoReferences: {
     title: '동영상 및 오디오 링크', done: '완료', saved: '링크는 프로젝트에 저장됩니다. 인증 정보를 포함하지 마세요.',
