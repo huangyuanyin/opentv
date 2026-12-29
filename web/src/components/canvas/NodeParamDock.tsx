@@ -1463,7 +1463,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     const latestNode = state.getActiveCanvas()?.nodes.find((n) => n.id === node.id);
     if (!latestNode) return;
     if (uploaded.length) updateNode(node.id, { inputAssets: [...(latestNode.data.inputAssets ?? []), ...uploaded] });
-    pushToast(translations.referenceUploadResult(uploaded.length, failed), failed.length ? 'error' : 'success');
+    pushToast({ formatted: translations.referenceUploadResult(uploaded.length, failed) }, failed.length ? 'error' : 'success');
   };
 
   const insertReference = (

@@ -1115,7 +1115,7 @@ export interface AppState extends ConfirmationState {
   openVideoEditor: (nodeId: string, initialTimeline?: CanvasNodeData['editorTimeline']) => void;
   closeModal: () => void;
 
-  pushToast: (message: string, kind?: ToastItem['kind'], billing?: LinkBilling) => void;
+  pushToast: (message: string | { formatted: string }, kind?: ToastItem['kind'], billing?: LinkBilling) => void;
   dismissToast: (id: string) => void;
   markCheckoutOutbound: (plan?: typeof planCheckout) => void;
   clearSessionExpired: () => void;
@@ -4598,13 +4598,12 @@ function createAppStore(
 
   pushToast: (message, kind = 'info', billing) => {
     if (signal.aborted) return;
-    const sanitizedMessage = sanitizeUserErrorMessage(message, get().locale === 'zh-CN') ?? message;
-    const shouldFormat = (kind === 'error' || kind === 'warning') && !billing;
-    const displayMessage = shouldFormat
-      ? formatUserError(sanitizedMessage, get().locale, { context: 'toast' })
-      : sanitizedMessage;
-    if (shouldFormat && displayMessage !== message) {
-      console.warn('[OpenTV error]', message);
+    let displayMessage = typeof message === 'string'
+      ? sanitizeUserErrorMessage(message, get().locale === 'zh-CN') ?? message
+      : message.formatted;
+    if (typeof message === 'string' && (kind === 'error' || kind === 'warning') && !billing) {
+      displayMessage = formatUserError(displayMessage, get().locale, { context: 'toast' });
+      if (displayMessage !== message) console.warn('[OpenTV error]', message);
     }
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const previous = get().toasts.find(t => !billing && !t.billing && t.kind === kind && t.message === displayMessage);

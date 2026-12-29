@@ -105,6 +105,23 @@ test('a failed dock upload names the file and keeps successful references across
   assert.deepEqual(await referencesAfter('broken.png'), ['first.png', 'last.png', 'broken.png']);
 });
 
+for (const filename of ['ComfyUI_00001_.png', 'openai.png', 'timeout.png']) {
+  test(`the dock preserves the upload error and attached count for ${filename}`, { skip }, async t => {
+    const { input, page, home, first, referencesAfter } = await openDock(t);
+    const invalid = join(home, filename);
+    const last = join(home, 'last.png');
+    await writeFile(invalid, '');
+    await writeFile(last, makeValidPng(0, 0, 255));
+    await input.uploadFile(first, invalid, last);
+    await page.waitForSelector('.otv-toast');
+    const message = await page.$eval('.otv-toast', el => el.textContent ?? '');
+    assert.match(message, /50\s*MB/);
+    assert.ok(message.includes(filename), message);
+    assert.match(message, /\b2\b/);
+    assert.deepEqual(await referencesAfter('last.png'), ['first.png', 'last.png']);
+  });
+}
+
 test('the dock identifies every failed file when the entire batch fails', { skip }, async t => {
   const { input, page, home, broken } = await openDock(t);
   const empty = join(home, 'empty.png');
