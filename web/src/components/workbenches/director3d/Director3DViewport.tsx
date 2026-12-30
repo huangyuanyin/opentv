@@ -23,10 +23,10 @@ import {
   createProceduralPropMesh,
   focalLengthToFov,
   fovToFocalLength,
-  syncCameraMarkers,
   type DirectorAspectRatio,
   type DirectorLightingPreset,
 } from './sceneBuilder';
+import { cancelCameraDrag, syncCameraMarkers } from './cameraMarkers';
 
 export type DirectorViewMode = 'director' | 'camera';
 export type DirectorTransformMode = 'translate' | 'rotate' | 'scale';
@@ -43,6 +43,7 @@ export interface Stage3DCameraPose {
 }
 
 export interface Director3DViewportController {
+  cancelCameraDrag: () => void;
   captureView: (options?: {
     pose?: Stage3DCameraPose;
     aspectRatio?: DirectorAspectRatio;
@@ -1197,6 +1198,7 @@ export const Director3DViewport = React.forwardRef<
     useImperativeHandle(
       ref,
       () => ({
+        cancelCameraDrag: () => cancelCameraDrag(engineRef.current?.transform),
         async captureView(options) {
           const engine = engineRef.current;
           if (!engine) return null;

@@ -1,7 +1,5 @@
 import { ACTOR_SWATCH_COLORS } from '../../../utils/stage3dActors.ts';
-import { disposeObject3D } from '../../../utils/viewport3d.ts';
 import * as THREE from 'three';
-import type { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import type {
   Stage3DActor,
   Stage3DCameraPin,
@@ -274,41 +272,6 @@ export function createProceduralPropMesh(prop: Stage3DProp): THREE.Group {
   }
 
   return finalizePropGroup(group, prop);
-}
-
-export function syncCameraMarkers(
-  group: THREE.Group,
-  transform: TransformControls,
-  cameras: Stage3DCameraPin[],
-  activeId?: string,
-  selectedId?: string,
-): void {
-  const stale = new Map(group.children.map((obj) => [obj.userData.entityId, obj]));
-  for (const pin of cameras) {
-    const marker = stale.get(pin.id);
-    const active = pin.id === activeId;
-    const selected = pin.id === selectedId;
-    const appearance = [active, selected, pin.fov, pin.focalLengthMm, pin.aspectRatio].join('|');
-    const dragging = transform.dragging && transform.object === marker;
-    if (marker && (dragging || marker.userData.appearance === appearance)) {
-      stale.delete(pin.id);
-      if (!dragging) {
-        marker.position.set(...pin.position);
-        marker.scale.setScalar(1);
-      }
-      // Aim from the live position since release may not trigger another sync.
-      if (!dragging || transform.mode === 'translate') marker.lookAt(...pin.target);
-    } else {
-      const next = createCameraMarkerMesh(pin, active, selected);
-      next.userData.appearance = appearance;
-      group.add(next);
-    }
-  }
-  for (const marker of stale.values()) {
-    if (transform.object === marker) transform.detach();
-    group.remove(marker);
-    disposeObject3D(marker);
-  }
 }
 
 /**
