@@ -20,10 +20,10 @@ import {
 } from './mannequin';
 import {
   ASPECT_RATIO_OPTIONS,
-  createCameraMarkerMesh,
   createProceduralPropMesh,
   focalLengthToFov,
   fovToFocalLength,
+  syncCameraMarkers,
   type DirectorAspectRatio,
   type DirectorLightingPreset,
 } from './sceneBuilder';
@@ -1139,19 +1139,14 @@ export const Director3DViewport = React.forwardRef<
       const engine = engineRef.current;
       if (!engine) return;
 
-      while (engine.camerasGroup.children.length > 0) {
-        const child = engine.camerasGroup.children[0];
-        engine.camerasGroup.remove(child);
-        disposeObject3D(child);
-      }
-
       engine.camerasGroup.visible = viewMode === 'director';
-      for (const pin of cameras) {
-        const isActive = pin.id === activeCamera?.id;
-        const isSel = selectedEntity?.kind === 'camera' && selectedEntity.id === pin.id;
-        engine.camerasGroup.add(createCameraMarkerMesh(pin, isActive, isSel));
-      }
-
+      syncCameraMarkers(
+        engine.camerasGroup,
+        engine.transform,
+        cameras,
+        activeCamera?.id,
+        selectedEntity?.kind === 'camera' ? selectedEntity.id : undefined,
+      );
       engine.syncTransformAttachment();
     }, [cameras, activeCamera?.id, selectedEntity, viewMode]);
 

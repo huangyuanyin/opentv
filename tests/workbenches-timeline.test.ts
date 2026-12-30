@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { Group, Mesh, PerspectiveCamera, Vector3 } from 'three';
+import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import {
   buildSrtFromCues,
   buildSrtFromShots,
@@ -12,6 +14,7 @@ import type {
   CanvasDocument,
   CanvasNode,
   EditorTimelineState,
+  Stage3DCameraPin,
   Stage3DPropKind,
   Stage3DState,
 } from '../shared/types.ts';
@@ -23,6 +26,7 @@ import {
   focalLengthToFov,
   fovToFocalLength,
   PROP_CATALOG,
+  syncCameraMarkers,
 } from '../web/src/components/workbenches/director3d/sceneBuilder.ts';
 import {
   applySourceDuration,
@@ -629,6 +633,48 @@ describe('Workbenches, Timeline & 3D Scene Builder Tests', () => {
     assert.equal(camGroup.userData.entityKind, 'camera');
     assert.equal(camGroup.userData.entityId, cyberScene.cameras[0].id);
     assert.equal(camGroup.children.length, 3);
+  });
+
+  it('keeps the dragged camera aimed at its target and detaches before removal', () => {
+    const group = new Group();
+    const controls = new TransformControls(new PerspectiveCamera());
+    const pin: Stage3DCameraPin = {
+      id: 'a', label: 'A', position: [1, 2, 3], target: [0, 0, 0],
+    };
+    const other = { ...pin, id: 'b' };
+    const sync = (pins: Stage3DCameraPin[]) =>
+      syncCameraMarkers(group, controls, pins, pin.id, pin.id);
+    sync([pin, other]);
+    const marker = group.children.find((obj) => obj.userData.entityId === pin.id);
+    const sibling = group.children.find((obj) => obj.userData.entityId === other.id);
+    assert.ok(marker && sibling);
+    const body = marker.children.find((child) => child instanceof Mesh);
+    assert.ok(body);
+    let disposed = false;
+    body.geometry.addEventListener('dispose', () => { disposed = true; });
+    marker.addEventListener('removed', () => assert.notEqual(controls.object, marker));
+    controls.attach(marker);
+    controls.dragging = true;
+    marker.position.x = 5.1234;
+    for (const x of [2, 3, 5.123]) {
+      sync([{ ...pin, position: [x, 2, 3] }, other]);
+      assert.equal(controls.object, marker);
+      assert.equal(marker.parent, group);
+      assert.equal(sibling.parent, group);
+      assert.equal(marker.position.x, 5.1234);
+      assert.equal(disposed, false);
+    }
+    controls.dragging = false;
+    // An unchanged rounded position on release doesn't trigger another sync.
+    const direction = new Vector3(...pin.target).sub(marker.position).normalize();
+    assert.ok(marker.getWorldDirection(new Vector3()).distanceTo(direction) < 1e-6);
+    sync([pin, other]);
+    assert.equal(marker.position.x, pin.position[0]);
+    assert.equal(controls.object, marker);
+    sync([other]);
+    assert.equal(controls.object, undefined);
+    assert.equal(disposed, true);
+    assert.equal(sibling.parent, group);
   });
 
   it('builds SRT subtitles and validates FFmpeg stitch contracts', async () => {
